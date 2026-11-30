@@ -312,6 +312,24 @@ Song lyrics are divided into labeled sections. A line matching a section type na
 
 Lines in `{Braces}` are also treated as section labels (e.g., `{Credits}`, `{Source}`).
 
+### What real songs contain beyond that table
+
+Seen in a full pass over a congregation's song library (Nov 2026), all in recent use:
+
+- **`E` for Ending** in the order (`1, C, 2, C, E, E`), the most common one.
+- **Order tokens are not always abbreviations.** Full names appear (`Verse 1`, `Vamp`,
+  `Chorus ending`), with or without a number, and a missing number means section 1.
+- **Headers often have no number** (`Chorus`, `Vamp`, `Chorus Ending`); the order names
+  them as `C`, `C1`, `Vamp` or `Chorus ending`.
+- **Braced headers can be abbreviations**, including prefixed ones for a second language
+  (`{V1}`, `{PC1}`, `{Spanish V2}`), named in the order the same way (`V1`, `Pc1`, `Spanish v2`).
+- **`Pc` and `Prechorus`** for pre-chorus, as order tokens and as headers.
+- Case, spacing (including a non-breaking space, `Chorus 2`), and a trailing colon
+  (`Verse 1:`) vary.
+- A trailing comma in the order string.
+- Typos that name nothing (`Vv3`, `Chorusverse 4`, `1 2 3 4 4` with no commas), and orders
+  that name sections the lyrics lack. Proclaim keeps these as they are.
+
 ### Example lyrics text (after XML decoding)
 
 ```

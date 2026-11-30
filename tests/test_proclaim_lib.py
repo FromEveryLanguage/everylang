@@ -17,6 +17,9 @@ from proclaim_lib import (
     build_seed_pairs,
     normalize_slide_text,
     slide_translation_key,
+    section_key,
+    split_into_song_sections,
+    get_slides_in_order,
 )
 
 
@@ -256,3 +259,55 @@ def test_song_has_no_title_slide_when_title_overlays_lyrics():
         assert song_slides({'ShowTitle': 'true', 'TitleSlide': mode}) == [
             'Amazing grace', 'My chains are gone',
         ]
+
+
+# --- Song section labels: lyrics headers and CustomOrderSequence tokens must agree. ---
+# The order strings below are modeled on real ones from the Proclaim DB.
+
+def ordered_slides(lyrics: str, order: str):
+    return get_slides_in_order(split_into_song_sections(lyrics), order)
+
+
+def test_section_key_reduces_every_spelling_of_a_section_to_one_key():
+    for spelling in ('C', 'c1', 'Chorus', 'chorus 1', 'Chorus\xa01', '{C1}', 'Chorus 1:', 'CHORUS  01'):
+        assert section_key(spelling) == 'chorus 1', spelling
+    assert section_key('E') == 'ending 1'
+    assert section_key('Pc2') == 'pre-chorus 2'
+    assert section_key('Prechorus 1') == section_key('Pre-chorus') == 'pre-chorus 1'
+    assert section_key('3') == 'verse 3'
+    assert section_key('Spanish v2') == section_key('{Spanish V2}') == 'spanish v 2'
+
+
+def test_e_in_the_order_is_the_ending():
+    lyrics = 'Verse 1\namazing grace\n\nEnding\namen'
+    assert ordered_slides(lyrics, '1, E, E') == ['amazing grace', 'amen', 'amen']
+
+
+def test_bare_name_in_the_order_finds_an_unnumbered_header():
+    # "Vamp" / "Chorus ending" in the order; the lyrics header has no number either.
+    lyrics = 'Chorus 1\nhallelujah\n\nChorus Ending\nforever\n\nVamp\nsing it again'
+    assert ordered_slides(lyrics, 'C1, Chorus ending, Vamp, Vamp') == ['hallelujah', 'forever', 'sing it again', 'sing it again']
+
+
+def test_braced_abbreviated_headers_match_abbreviated_order():
+    lyrics = '{V1}\nholy holy\n\n{PC1}\nlift your eyes\n\n{Spanish V2}\nsanto'
+    assert ordered_slides(lyrics, 'V1, Pc1, Spanish v2') == ['holy holy', 'lift your eyes', 'santo']
+
+
+def test_prechorus_header_starts_its_own_section():
+    lyrics = 'Verse 1\nholy holy\n\nPrechorus 1\nlift your eyes\n\nChorus 1\nhallelujah'
+    assert ordered_slides(lyrics, 'Verse 1, Prechorus 1, C1') == ['holy holy', 'lift your eyes', 'hallelujah']
+
+
+def test_b_is_the_bridge_when_the_song_has_one():
+    lyrics = 'Verse 1\nholy holy\n\nBridge\nlift your eyes\n\nBridge 2\nhallelujah'
+    assert ordered_slides(lyrics, '1, B, B2, B1') == ['holy holy', 'lift your eyes', 'hallelujah', 'lift your eyes']
+
+
+def test_b_without_a_bridge_is_a_blank_slide_and_blank_is_blank():
+    lyrics = 'Verse 1\nholy holy'
+    assert ordered_slides(lyrics, '1, B, Blank, 1') == ['holy holy', '', '', 'holy holy']
+
+
+def test_trailing_comma_in_the_order_is_ignored():
+    assert ordered_slides('Verse 1\nholy holy', '1, 1,') == ['holy holy', 'holy holy']
