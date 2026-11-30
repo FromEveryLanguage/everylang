@@ -261,6 +261,8 @@ The app uses **Yjs** for real-time collaborative state management:
      have a `liveTranscript-{code}` Y.Text instead)
    - `liveAudioConfig` (Y.Map): `sourceLanguage` — which of those codes is the speaker's own
      words rather than a translation ([src/liveAudioConfig.ts](src/liveAudioConfig.ts))
+   - `liveAudioInputLevels` (Y.Array): once-a-minute sound-board level summaries from the
+     primary bridge, charted on `/status` ([src/liveAudioLevels.ts](src/liveAudioLevels.ts))
    - `slideConversations` (Y.Map), `status` (Y.Map): the slide Q&A panel, and per-service status
      reporting (e.g. the Proclaim service's `proclaimService` entry)
 

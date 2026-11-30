@@ -7,6 +7,7 @@ import { getWriteKey, maskWriteKey, setWriteKey } from './writeKey';
 import { clearSessionPin, fetchSessionWriters, pinSession, type WriterSighting } from './sessionApi';
 import type { CurrentSession } from './sessionCurrent';
 import { readLiveAudioProblem } from './liveAudioStatus';
+import { InputLevels } from './InputLevels';
 
 /**
  * Session status / admin page.
@@ -289,6 +290,8 @@ export interface StatusViewProps {
    * observers). Kept as a slot so the pure component stays testable without Yjs.
    */
   liveTranscripts?: ReactNode;
+  /** The sound board's input level chart (InputLevels.tsx); a slot for the same reason. */
+  inputLevels?: ReactNode;
   /** This device's stored write key, or null when it has none. */
   writeKey?: string | null;
   /**
@@ -307,6 +310,7 @@ export function StatusView({
   docId,
   statusEntries,
   liveTranscripts,
+  inputLevels,
   writeKey = null,
   onWriteKeyChange,
   sessionControl,
@@ -404,6 +408,14 @@ export function StatusView({
             <p className={placeholderClass}>{s.statusTranscriptsEmpty}</p>
           )}
         </section>
+
+        {/* What the sound board is sending, beside whether words are coming out of it. */}
+        {inputLevels && (
+          <section className={sectionClass}>
+            <h2 className={sectionTitleClass}>{s.statusInputLevelsTitle}</h2>
+            {inputLevels}
+          </section>
+        )}
 
         {/* This device's write key — provisioning and rotation, off the viewer screens. */}
         {onWriteKeyChange && (
@@ -521,6 +533,7 @@ export function StatusViewContainer() {
       docId={getDocId()}
       statusEntries={statusEntries}
       liveTranscripts={<TranscriptHealth />}
+      inputLevels={<InputLevels />}
       writeKey={writeKey}
       onWriteKeyChange={(key) => {
         setWriteKey(key);
