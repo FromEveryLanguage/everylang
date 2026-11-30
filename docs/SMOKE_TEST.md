@@ -125,6 +125,10 @@ Non-English speaker (only when the service isn't in English):
       **English appears in the language list as an ordinary target**. Choosing English gets a
       `translator-en` bot and English audio; choosing the spoken language gets the speaker's
       own voice and no bot (the broadcast dashboard shows no `translator-<spoken>` bridge).
+- [ ] Within a minute or two of going live, `/status` **Sound board input** shows a reading,
+      and while you talk its strip cell is green. Mute the channel on the board for a full
+      minute: that minute reads as muted. If you can't get it near the dashed pause bar by
+      talking, the board is sending lower than the bridge expects.
 
 Cost path (only when `LIVE_AUDIO_SILENCE_THRESHOLD_DBFS` names a level — off by default; the
 startup log line reports which):

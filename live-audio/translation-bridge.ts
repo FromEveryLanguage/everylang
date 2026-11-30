@@ -53,6 +53,7 @@ import {
 import type { RemoteTrack } from "@livekit/rtc-node";
 import WebSocket from "ws";
 import { DEFAULT_SOURCE_LANGUAGE } from "../src/liveAudioConfig.ts";
+import type { InputLevelMinute } from "../src/liveAudioLevels.ts";
 import type { TranscriptSegmentLog } from "./transcript-log.ts";
 
 export type BridgeStatus = "starting" | "active" | "error" | "closed";
@@ -608,6 +609,9 @@ export class TranslationBridge {
   // and always active.
   private readonly silenceThresholdDbfs: number;
 
+  /** Where the once-a-minute level summary goes besides the log (the session doc, for /status). */
+  private readonly onInputLevel: ((entry: InputLevelMinute) => void) | null;
+
   constructor(
     sessionId: string,
     targetLanguage: string,
@@ -622,6 +626,7 @@ export class TranslationBridge {
       sourceLanguage?: string;
       recordEvent?: RecordEvent | null;
       silenceThresholdDbfs?: number;
+      onInputLevel?: ((entry: InputLevelMinute) => void) | null;
     }
   ) {
     this.sessionId = sessionId;
@@ -637,6 +642,7 @@ export class TranslationBridge {
     this.sourceLanguage = config.sourceLanguage ?? DEFAULT_SOURCE_LANGUAGE;
     this.recordEvent = config.recordEvent ?? null;
     this.silenceThresholdDbfs = config.silenceThresholdDbfs ?? SILENCE_GATING_OFF_DBFS;
+    this.onInputLevel = config.onInputLevel ?? null;
   }
 
   /**
@@ -1902,6 +1908,17 @@ export class TranslationBridge {
       `[TranslationBridge:${this.targetLanguage}] Input level, last minute: p10=${summary.p10} p50=${summary.p50} p90=${summary.p90} dBFS; below pause bar ${summary.belowPausePct}%, ${summary.pauses} pauses`
     );
     this.record("input_level_summary", summary);
+    try {
+      this.onInputLevel?.({
+        at: now,
+        ...summary,
+        pauseDbfs: PAUSE_DBFS,
+        voiceDbfs: Number.isFinite(this.silenceThresholdDbfs) ? this.silenceThresholdDbfs : null,
+      });
+    } catch (e) {
+      // A display aid must never take down the audio path that calls it.
+      console.warn(`[TranslationBridge:${this.targetLanguage}] Publishing input level failed:`, e);
+    }
   }
 
   /**

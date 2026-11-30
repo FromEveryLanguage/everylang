@@ -26,6 +26,7 @@ import {
   writeSourceLanguage,
 } from "../src/liveAudioConfig.ts";
 import { writeLiveAudioProblem } from "../src/liveAudioStatus.ts";
+import { appendInputLevel, type InputLevelMinute } from "../src/liveAudioLevels.ts";
 import type { LiveAudioProblem } from "../src/liveAudioStatus.ts";
 import type { ServerDoc } from "../serverDoc.ts";
 import { TranscriptSegmentLog } from "./transcript-log.ts";
@@ -497,6 +498,20 @@ export class TranslationSessionManager {
   }
 
   /**
+   * File a minute's input level in the session doc, for /status (see liveAudioLevels.ts).
+   * Only the primary bridge produces these — every bridge hears the same input.
+   */
+  private publishInputLevel(sessionId: string, entry: InputLevelMinute): void {
+    const doc = this.getOrCreateDoc(sessionId);
+    if (!doc) return;
+    void doc.synced
+      .then(() => appendInputLevel(doc.doc, entry))
+      .catch((e) => {
+        console.warn(`[SessionManager] Publishing input level for ${sessionId} failed:`, e);
+      });
+  }
+
+  /**
    * Create-or-reuse a single language's bridge, with a short retry on transient
    * startup failures (LiveKit region discovery / Gemini WS can blip). Only the primary
    * bridge transcribes the source audio, and it files that transcript under whatever
@@ -546,6 +561,7 @@ export class TranslationSessionManager {
       sourceLanguage: this.getSourceLanguage(sessionId),
       recordEvent,
       silenceThresholdDbfs: this.silenceThresholdDbfs,
+      onInputLevel: (entry: InputLevelMinute) => this.publishInputLevel(sessionId, entry),
     };
 
     console.log(`[SessionManager] Creating new bridge for ${targetLanguage} in session ${sessionId}`);

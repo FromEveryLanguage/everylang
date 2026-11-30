@@ -130,6 +130,22 @@ export interface AppStrings {
   statusLiveAudioBilling: string;
   /** Live-audio tile when Gemini keeps failing for any other reason. */
   statusLiveAudioError: string;
+  /** Sound-board level chart on /status (src/InputLevels.tsx). */
+  statusInputLevelsTitle: string;
+  statusInputLevelsEmpty: string;
+  statusInputLevelsLastMinute: string;
+  statusInputLevelsMedian: string;
+  statusInputLevelsLoud: string;
+  statusInputLevelsQuiet: string;
+  statusInputLevelsPauses: string;
+  statusInputLevelsMuted: string;
+  statusInputLevelsNoTranscript: string;
+  statusInputLevelsStale: string;
+  statusInputLevelsLegendWords: string;
+  statusInputLevelsLegendNoWords: string;
+  statusInputLevelsLegendPauseBar: string;
+  statusInputLevelsLegendVoiceBar: string;
+  statusInputLevelsLegendMuted: string;
 
   // Layout diagram component labels
 
@@ -286,6 +302,21 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     statusUpdatePending: 'Update pending — restart the service',
     statusLiveAudioBilling: 'Gemini billing problem — check AI Studio credits',
     statusLiveAudioError: 'Gemini error',
+    statusInputLevelsTitle: 'Sound board input',
+    statusInputLevelsEmpty: 'No input level reported yet. A reading arrives once a minute while the translator is running.',
+    statusInputLevelsLastMinute: 'Last minute',
+    statusInputLevelsMedian: 'median',
+    statusInputLevelsLoud: 'loud',
+    statusInputLevelsQuiet: 'quiet',
+    statusInputLevelsPauses: 'pauses',
+    statusInputLevelsMuted: 'Channel silent: muted on the board, or no feed',
+    statusInputLevelsNoTranscript: 'Voice in, but no transcript out',
+    statusInputLevelsStale: 'No reading lately. Is the translator running?',
+    statusInputLevelsLegendWords: 'words transcribed',
+    statusInputLevelsLegendNoWords: 'voice, no words',
+    statusInputLevelsLegendPauseBar: 'pause bar',
+    statusInputLevelsLegendVoiceBar: 'voice bar',
+    statusInputLevelsLegendMuted: 'muted',
     slideReviewTitle: 'Slide Translation Review',
     loadOnAirItem: 'Load on-air item',
     reTranslate: 'Re-translate',
@@ -432,6 +463,21 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     statusUpdatePending: 'Mise à jour en attente — redémarrez le service',
     statusLiveAudioBilling: 'Problème de facturation Gemini — vérifiez les crédits AI Studio',
     statusLiveAudioError: 'Erreur Gemini',
+    statusInputLevelsTitle: 'Entrée de la table de mixage',
+    statusInputLevelsEmpty: 'Aucun niveau d’entrée pour l’instant. Une mesure arrive chaque minute pendant que le traducteur tourne.',
+    statusInputLevelsLastMinute: 'Dernière minute',
+    statusInputLevelsMedian: 'médiane',
+    statusInputLevelsLoud: 'fort',
+    statusInputLevelsQuiet: 'faible',
+    statusInputLevelsPauses: 'pauses',
+    statusInputLevelsMuted: 'Canal muet : coupé sur la table, ou pas de signal',
+    statusInputLevelsNoTranscript: 'De la voix entre, mais aucune transcription ne sort',
+    statusInputLevelsStale: 'Aucune mesure récente. Le traducteur tourne-t-il ?',
+    statusInputLevelsLegendWords: 'mots transcrits',
+    statusInputLevelsLegendNoWords: 'voix, sans mots',
+    statusInputLevelsLegendPauseBar: 'seuil de pause',
+    statusInputLevelsLegendVoiceBar: 'seuil de voix',
+    statusInputLevelsLegendMuted: 'coupé',
     slideReviewTitle: 'Révision des traductions de diapositives',
     loadOnAirItem: 'Charger l’élément à l’antenne',
     reTranslate: 'Retraduire',
@@ -578,6 +624,21 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     statusUpdatePending: 'Actualización pendiente — reinicie el servicio',
     statusLiveAudioBilling: 'Problema de facturación de Gemini — revise los créditos de AI Studio',
     statusLiveAudioError: 'Error de Gemini',
+    statusInputLevelsTitle: 'Entrada de la mesa de sonido',
+    statusInputLevelsEmpty: 'Aún no hay nivel de entrada. Llega una medición por minuto mientras el traductor está en marcha.',
+    statusInputLevelsLastMinute: 'Último minuto',
+    statusInputLevelsMedian: 'mediana',
+    statusInputLevelsLoud: 'fuerte',
+    statusInputLevelsQuiet: 'bajo',
+    statusInputLevelsPauses: 'pausas',
+    statusInputLevelsMuted: 'Canal en silencio: silenciado en la mesa, o sin señal',
+    statusInputLevelsNoTranscript: 'Entra voz, pero no sale transcripción',
+    statusInputLevelsStale: 'Sin mediciones recientes. ¿Está en marcha el traductor?',
+    statusInputLevelsLegendWords: 'palabras transcritas',
+    statusInputLevelsLegendNoWords: 'voz, sin palabras',
+    statusInputLevelsLegendPauseBar: 'umbral de pausa',
+    statusInputLevelsLegendVoiceBar: 'umbral de voz',
+    statusInputLevelsLegendMuted: 'silenciado',
     slideReviewTitle: 'Revisi\u00f3n de traducciones de diapositivas',
     loadOnAirItem: 'Cargar elemento al aire',
     reTranslate: 'Retraducir',
@@ -724,6 +785,21 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     statusUpdatePending: 'Gen yon mizajou k ap tann — rekòmanse sèvis la',
     statusLiveAudioBilling: 'Pwoblèm peman Gemini — tcheke kredi AI Studio yo',
     statusLiveAudioError: 'Erè Gemini',
+    statusInputLevelsTitle: 'Antre tab son an',
+    statusInputLevelsEmpty: 'Poko gen nivo antre. Yon mezi rive chak minit pandan tradiktè a ap mache.',
+    statusInputLevelsLastMinute: 'Dènye minit',
+    statusInputLevelsMedian: 'medyàn',
+    statusInputLevelsLoud: 'fò',
+    statusInputLevelsQuiet: 'fèb',
+    statusInputLevelsPauses: 'poz',
+    statusInputLevelsMuted: 'Kanal la an silans: koupe sou tab la, oswa pa gen siyal',
+    statusInputLevelsNoTranscript: 'Vwa ap antre, men pa gen transkripsyon k ap soti',
+    statusInputLevelsStale: 'Pa gen mezi dènyèman. Èske tradiktè a ap mache?',
+    statusInputLevelsLegendWords: 'mo ki transkri',
+    statusInputLevelsLegendNoWords: 'vwa, san mo',
+    statusInputLevelsLegendPauseBar: 'limit poz',
+    statusInputLevelsLegendVoiceBar: 'limit vwa',
+    statusInputLevelsLegendMuted: 'koupe',
     slideReviewTitle: 'Revizyon Tradiksyon Diapozitiv',
     loadOnAirItem: 'Chaje eleman k ap pase a',
     reTranslate: 'Retradui',
