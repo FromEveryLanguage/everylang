@@ -127,17 +127,21 @@ Non-English speaker (only when the service isn't in English):
       own voice and no bot (the broadcast dashboard shows no `translator-<spoken>` bridge).
 - [ ] Within a minute or two of going live, `/status` **Sound board input** shows a reading,
       and while you talk its strip cell is green. Mute the channel on the board for a full
-      minute: that minute reads as muted. If you can't get it near the dashed pause bar by
-      talking, the board is sending lower than the bridge expects.
+      minute: that minute reads as muted. While talking, the bands should sit well above the
+      dashed pause bar with their bottoms (the gaps between words) reaching under it; if they
+      don't, set `LIVE_AUDIO_PAUSE_DBFS` for this board.
 
 Cost path (only when `LIVE_AUDIO_SILENCE_THRESHOLD_DBFS` names a level — off by default; the
 startup log line reports which):
 
-- [ ] **Silence suspend/resume**: stay silent >30 s (server logs "Suspending Gemini after…");
-      then speak — the first words resume translation ("resuming Gemini after…") without the
-      listener resubscribing.
-- [ ] With the threshold **unset**, the opposite: stay silent >30 s and confirm no
-      "Suspending Gemini" line appears, with the mic both open-but-quiet and fully muted.
+- [ ] **Silence suspend/resume**: mute the channel on the board for >30 s (server logs
+      "Suspending Gemini after…"); unmute and speak — the first words resume translation
+      ("resuming Gemini after…") without the listener resubscribing.
+- [ ] An **open but quiet** channel does *not* suspend: stay quiet >30 s with the channel up
+      and confirm no "Suspending Gemini" line. (At the template's level only a muted channel
+      suspends; if this one fails, the bar is inside room tone.)
+- [ ] With the threshold **unset**, nothing suspends: mute for >30 s and confirm no
+      "Suspending Gemini" line appears.
 
 ## 5. TTS (text-to-speech on translated notes)
 

@@ -43,7 +43,8 @@ derived data) drives the testing/replay strategy.
   `transcript-log`. When a Gemini session is swapped (goaway/reconnect), input frames are
   buffered across the gap and flushed into the fresh session, so a swap costs a little
   latency rather than dropped words (always on). A **cost path** — off unless
-  `LIVE_AUDIO_SILENCE_THRESHOLD_DBFS` names a level (−30 is a guess) — additionally
+  `LIVE_AUDIO_SILENCE_THRESHOLD_DBFS` names a level (the template sets one that only
+  a muted channel falls below) — additionally
   suspends a bridge's Gemini socket after ~30 s below that level, reopening on the first
   non-silent frame; the LiveKit participant/track stay live so listeners never resubscribe.
   That threshold is the feature's only switch: unset, it is −Infinity, every frame reads as

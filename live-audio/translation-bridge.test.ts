@@ -7,6 +7,7 @@ import {
   isSilentFrame,
   nextBackoffMs,
   parseGoAwayTimeLeftMs,
+  parsePauseDbfs,
   parseSilenceThresholdDbfs,
   SILENCE_FLOOR_DBFS,
   SILENCE_GATING_OFF_DBFS,
@@ -23,6 +24,11 @@ function toneFrame(amplitude: number, length = 1600): Int16Array {
   const data = new Int16Array(length);
   for (let i = 0; i < length; i++) data[i] = i % 2 === 0 ? amplitude : -amplitude;
   return data;
+}
+
+/** A frame whose RMS is `dbfs` (to the nearest whole sample amplitude). */
+function atDbfs(dbfs: number): Int16Array {
+  return toneFrame(Math.round(32768 * 10 ** (dbfs / 20)));
 }
 
 // Silence gating: we stop paying Gemini to translate a silent mic. These pure
@@ -45,18 +51,15 @@ describe("frameRmsDbfs", () => {
 });
 
 describe("isSilentFrame", () => {
-  it("treats quiet room tone (below the threshold) as silence", () => {
-    // ~-42 dBFS — clearly below the -30 dBFS bar.
-    const quiet = toneFrame(256);
-    expect(frameRmsDbfs(quiet)).toBeLessThan(SILENCE_THRESHOLD_DBFS);
-    expect(isSilentFrame(quiet)).toBe(true);
+  it("calls a muted channel silent at the gating bar", () => {
+    // What the board sends with its channel muted: exact zeros.
+    expect(isSilentFrame(new Int16Array(1600))).toBe(true);
   });
 
-  it("treats audible speech-level input (above the threshold) as non-silence", () => {
-    // ~-24 dBFS — above the bar, so it must never be mistaken for silence.
-    const speech = toneFrame(2048);
-    expect(frameRmsDbfs(speech)).toBeGreaterThan(SILENCE_THRESHOLD_DBFS);
-    expect(isSilentFrame(speech)).toBe(false);
+  it("keeps the quietest open-channel room tone on record above the gating bar", () => {
+    // -86 dBFS, the lowest live p10 in the 2026-11 logs: an open channel must never
+    // suspend, or a quiet room would cycle the session on every cough.
+    expect(isSilentFrame(atDbfs(-86))).toBe(false);
   });
 
   it("honors an explicit threshold", () => {
@@ -97,27 +100,46 @@ describe("parseSilenceThresholdDbfs", () => {
   });
 });
 
-// Two thresholds keep a faint consonant from being clipped. The voice bar
-// (SILENCE_THRESHOLD_DBFS) is strict — it drives suspend/resume — so a quiet
-// unvoiced consonant reads "silent" for that purpose. But the gap-collapse only
-// drops frames below the much lower dead-air floor (SILENCE_FLOOR_DBFS), and a
-// consonant sits above the floor, so it is always kept.
+// The levels, measured on four services (2026-11, see the comment above
+// SILENCE_THRESHOLD_DBFS in the bridge). Each bar has to sit in the right gap between
+// them; these pin the ordering so a later retune can't put one back inside speech.
+const MEASURED = {
+  quietestSpeech: -56, // lowest median frame of a talking minute
+  wordGap: -73, // typical p10 of a talking minute
+  openRoomFloor: -86, // lowest live p10, channel open
+};
+
 describe("silence thresholds", () => {
-  it("keeps the dead-air floor safely below the voice bar", () => {
-    expect(SILENCE_FLOOR_DBFS).toBeLessThan(SILENCE_THRESHOLD_DBFS);
+  it("only gates below the quietest live level ever measured", () => {
+    expect(SILENCE_THRESHOLD_DBFS).toBeLessThan(MEASURED.openRoomFloor);
   });
 
-  it("puts a faint consonant-level frame below the voice bar but above the floor", () => {
-    // ~-42 dBFS: quiet enough to read as non-voice, but well above the dead-air
-    // floor, so the gap-collapse must never drop it.
-    const faint = frameRmsDbfs(toneFrame(256));
-    expect(faint).toBeLessThan(SILENCE_THRESHOLD_DBFS);
-    expect(faint).toBeGreaterThan(SILENCE_FLOOR_DBFS);
+  it("puts the pause bar between the quietest speech and the gap between words", () => {
+    expect(PAUSE_DBFS).toBeLessThan(MEASURED.quietestSpeech);
+    expect(PAUSE_DBFS).toBeGreaterThan(MEASURED.wordGap);
   });
 
-  it("puts genuine dead air below the floor", () => {
-    // ~-54 dBFS: near-digital-silence room tone, the only thing collapse may drop.
-    expect(frameRmsDbfs(toneFrame(64))).toBeLessThan(SILENCE_FLOOR_DBFS);
+  it("never lets the gap-collapse drop a frame of speech", () => {
+    // The collapse drops only frames below the floor; the quietest speech is far above it.
+    expect(SILENCE_FLOOR_DBFS).toBeLessThan(MEASURED.quietestSpeech);
+    expect(frameRmsDbfs(atDbfs(MEASURED.quietestSpeech))).toBeGreaterThan(SILENCE_FLOOR_DBFS);
+  });
+
+  it("does collapse open-room dead air", () => {
+    expect(frameRmsDbfs(atDbfs(MEASURED.openRoomFloor))).toBeLessThan(SILENCE_FLOOR_DBFS);
+  });
+});
+
+describe("parsePauseDbfs", () => {
+  it("defaults when unset, blank or unreadable", () => {
+    expect(parsePauseDbfs(undefined)).toBe(PAUSE_DBFS);
+    expect(parsePauseDbfs(" ")).toBe(PAUSE_DBFS);
+    expect(parsePauseDbfs("quiet")).toBe(PAUSE_DBFS);
+    expect(parsePauseDbfs("-Infinity")).toBe(PAUSE_DBFS);
+  });
+
+  it("reads a level", () => {
+    expect(parsePauseDbfs(" -55 ")).toBe(-55);
   });
 });
 

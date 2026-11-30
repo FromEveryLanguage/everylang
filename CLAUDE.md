@@ -48,10 +48,12 @@ reads them, which is where they stay correct.
   whole live-audio subsystem is off unless all three are set**, and the `listen-*` / `broadcast`
   panes are disabled with it. The rest of the app runs fine without them, which is why a
   missing translator bot is so often just an unconfigured environment.
-- *Live-audio behavior* (`LIVE_AUDIO_SOURCE_LANGUAGE`, `LIVE_AUDIO_SILENCE_THRESHOLD_DBFS`) —
-  the fallback spoken language when a broadcaster declares none, and the dBFS voice bar for
+- *Live-audio behavior* (`LIVE_AUDIO_SOURCE_LANGUAGE`, `LIVE_AUDIO_SILENCE_THRESHOLD_DBFS`,
+  `LIVE_AUDIO_PAUSE_DBFS`) —
+  the fallback spoken language when a broadcaster declares none, the dBFS voice bar for
   the cost path (unset = no suspending at all; mind the sign, dBFS is negative, so `0` gates
-  hardest). See [src/liveAudioConfig.ts](src/liveAudioConfig.ts) and
+  hardest), and the pause bar that session swaps wait for. Both depend on the sound board;
+  set them from the levels `/status` charts. See [src/liveAudioConfig.ts](src/liveAudioConfig.ts) and
   [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md).
 - *The current session* (`SESSION_TIMEZONE`, `SESSION_REGISTRY_PATH`) — the congregation's IANA
   zone, which the server reckons session dates and the pin expiry on. A container's zone is

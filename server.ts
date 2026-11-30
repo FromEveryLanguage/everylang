@@ -32,7 +32,7 @@ import { buildSessionExport, renderSessionHtml, sessionExportFilename } from './
 import { AccessToken } from 'livekit-server-sdk';
 import { SimulateScenarioKind } from '@livekit/rtc-node';
 import TranslationSessionManager, { SPEAKS_ATTRIBUTE } from './live-audio/translation-session-manager.ts';
-import { parseSilenceThresholdDbfs } from './live-audio/translation-bridge.ts';
+import { parsePauseDbfs, parseSilenceThresholdDbfs } from './live-audio/translation-bridge.ts';
 import { normalizeSourceLanguage } from './src/liveAudioConfig.ts';
 import { DEFAULT_SITE_LANGUAGES, parseSiteLanguages } from './src/siteLanguages.ts';
 import { connectServerDoc } from './serverDoc.ts';
@@ -476,6 +476,10 @@ function getLiveKitConfig(): { url: string; apiKey: string; apiSecret: string } 
 // which bridges exist, only what an existing one does while nobody is speaking.
 const SILENCE_THRESHOLD_DBFS = parseSilenceThresholdDbfs(process.env.LIVE_AUDIO_SILENCE_THRESHOLD_DBFS);
 
+// The level a gap between words falls below, which session swaps wait for. Depends on
+// the sound board; the default and how it was measured are at PAUSE_DBFS.
+const PAUSE_BAR_DBFS = parsePauseDbfs(process.env.LIVE_AUDIO_PAUSE_DBFS);
+
 // What a session is assumed to be spoken in when its broadcaster doesn't declare a
 // language — an older client, or the unattended macOS audio feeder, which publishes as
 // organizer with no UI to ask. Browsers say so per session (see src/liveAudioConfig.ts);
@@ -492,13 +496,14 @@ const DEFAULT_SOURCE_LANGUAGE_ENV = normalizeSourceLanguage(process.env.LIVE_AUD
       livekit: lk,
       telemetry: phClient,
       silenceThresholdDbfs: SILENCE_THRESHOLD_DBFS,
+      pauseDbfs: PAUSE_BAR_DBFS,
       defaultSourceLanguage: DEFAULT_SOURCE_LANGUAGE_ENV,
     });
     console.log(`[server] Live-audio default spoken language: ${DEFAULT_SOURCE_LANGUAGE_ENV}`);
     console.log(
       `[server] Live-audio silence gating (cost path): ${
         Number.isFinite(SILENCE_THRESHOLD_DBFS) ? `${SILENCE_THRESHOLD_DBFS} dBFS` : 'disabled'
-      }`
+      }; pause bar ${PAUSE_BAR_DBFS} dBFS`
     );
   }
 }

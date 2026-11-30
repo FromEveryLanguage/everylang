@@ -63,7 +63,7 @@ supervisor start/stop decision.
 | `gemini_swapped` | Input moved to a replacement socket after a goAway (or reconnect). | `trigger`, `at` (`pause`\|`deadline`\|`old_closed`\|`immediate`), `waitedMs` — **mostly `deadline` means the pause bar doesn't fit this feed; see `input_level_summary`** |
 | `gemini_drain_ended` | The retired socket was closed after finishing its last words. | `reason` (`replacement_audio` is the normal one), `drainMs`, `audioChunks` recovered from the old session, `replacementSilentChunks` held back |
 | `gemini_goaway_simulated` | The chaos route's `geminiGoAway` scenario fired (it also logs a `gemini_goaway`). | `timeLeftMs` |
-| `input_level_summary` | Once a minute, primary bridge only: the spread of input levels. | `p10`/`p50`/`p90` dBFS, `belowPausePct`, `pauses` (quiet runs long enough to swap sessions on; see `PAUSE_DBFS`) — the data for setting `LIVE_AUDIO_SILENCE_THRESHOLD_DBFS` and the pause bar. Also appended to the session doc (`src/liveAudioLevels.ts`) and charted on `/status` against whether the source transcript moved that minute |
+| `input_level_summary` | Once a minute, primary bridge only: the spread of input levels. | `p10`/`p50`/`p90` dBFS, `belowPausePct`, `pauses` (quiet runs long enough to swap sessions on, at the pause bar) — the data for setting `LIVE_AUDIO_SILENCE_THRESHOLD_DBFS` and `LIVE_AUDIO_PAUSE_DBFS`. Also appended to the session doc (`src/liveAudioLevels.ts`) and charted on `/status` against whether the source transcript moved that minute |
 
 The translate model also sends `sessionResumptionUpdate` about once a second, unrequested.
 It is not recorded, and the bridge doesn't resume sessions: logging each one was ~20k

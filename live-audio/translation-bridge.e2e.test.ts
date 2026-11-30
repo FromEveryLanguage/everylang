@@ -442,7 +442,7 @@ vi.mock("ws", () => ({ default: FakeGeminiSocket }));
 
 // ---------------------------------------------------------------------------
 
-const { TranslationBridge, SILENCE_THRESHOLD_DBFS, SILENCE_GATING_OFF_DBFS } = await import(
+const { TranslationBridge, PAUSE_DBFS, SILENCE_THRESHOLD_DBFS, SILENCE_GATING_OFF_DBFS } = await import(
   "./translation-bridge.ts"
 );
 
@@ -464,7 +464,7 @@ async function speak(track: FakeRemoteTrack, count = 3): Promise<void> {
 }
 
 /**
- * A 100ms frame loud enough to read as *voice* (~-18 dBFS, well above the -30 voice bar),
+ * A 100ms frame loud enough to read as *voice* (~-18 dBFS, well above the voice bar),
  * as opposed to the all-zero `FakeAudioFrame()` an open mic streams during a pause. The
  * silence-gating path only cares about this distinction: voice resets the suspend clock,
  * true silence does not.
@@ -1038,7 +1038,7 @@ describe("TranslationBridge (end-to-end, faked LiveKit + Gemini)", () => {
     // One summary per minute, carrying the bars it was measured against. Gating is off
     // here, so there is no voice bar to draw.
     expect(levels.length).toBe(1);
-    expect(levels[0]).toMatchObject({ pauseDbfs: -40, voiceDbfs: null });
+    expect(levels[0]).toMatchObject({ pauseDbfs: PAUSE_DBFS, voiceDbfs: null });
     expect(levels[0].frames).toBeGreaterThan(3);
     expect(typeof levels[0].at).toBe("number");
     await bridge.stop();

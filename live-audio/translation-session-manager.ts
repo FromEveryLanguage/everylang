@@ -30,7 +30,7 @@ import { appendInputLevel, type InputLevelMinute } from "../src/liveAudioLevels.
 import type { LiveAudioProblem } from "../src/liveAudioStatus.ts";
 import type { ServerDoc } from "../serverDoc.ts";
 import { TranscriptSegmentLog } from "./transcript-log.ts";
-import { SILENCE_GATING_OFF_DBFS, TranslationBridge, classifyGeminiError } from "./translation-bridge.ts";
+import { PAUSE_DBFS, SILENCE_GATING_OFF_DBFS, TranslationBridge, classifyGeminiError } from "./translation-bridge.ts";
 import type { BridgeHealth, BridgeStatus } from "./translation-bridge.ts";
 
 /**
@@ -332,6 +332,7 @@ export class TranslationSessionManager {
   // bridges never suspend for silence. Purely a per-bridge cost setting — it has no
   // say in which bridges exist (see computeDesiredLanguages).
   private silenceThresholdDbfs: number = SILENCE_GATING_OFF_DBFS;
+  private pauseDbfs: number = PAUSE_DBFS;
 
   // What a room is assumed to be spoken in when its broadcaster doesn't declare a
   // language. Deployment-wide, so an unattended feeder (the macOS audio feeder, which
@@ -355,6 +356,7 @@ export class TranslationSessionManager {
     livekit: LiveKitConfig;
     telemetry?: TelemetryClient;
     silenceThresholdDbfs?: number;
+    pauseDbfs?: number;
     defaultSourceLanguage?: string;
     directory?: RoomDirectory;
     bridgeFactory?: typeof defaultBridgeFactory;
@@ -364,6 +366,7 @@ export class TranslationSessionManager {
     this.livekitConfig = opts.livekit;
     this.telemetry = opts.telemetry ?? null;
     this.silenceThresholdDbfs = opts.silenceThresholdDbfs ?? SILENCE_GATING_OFF_DBFS;
+    this.pauseDbfs = opts.pauseDbfs ?? PAUSE_DBFS;
     this.defaultSourceLanguage = normalizeSourceLanguage(opts.defaultSourceLanguage);
     // Fail at boot rather than on a reconcile tick during a service.
     assertPrimaryTargetIsPossible(TranslationSessionManager.DEFAULT_LANGUAGE);
@@ -561,6 +564,7 @@ export class TranslationSessionManager {
       sourceLanguage: this.getSourceLanguage(sessionId),
       recordEvent,
       silenceThresholdDbfs: this.silenceThresholdDbfs,
+      pauseDbfs: this.pauseDbfs,
       onInputLevel: (entry: InputLevelMinute) => this.publishInputLevel(sessionId, entry),
     };
 

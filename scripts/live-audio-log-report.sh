@@ -85,7 +85,7 @@ awk '
 section "Input catch-up after reconnects"
 echo "flushed buffered input: $(count 'Flushing [0-9]+ buffered')   dropped input (genuine loss): $(count 'Dropped [0-9]+ input audio')"
 
-section "Input levels, primary bridge (for LIVE_AUDIO_SILENCE_THRESHOLD_DBFS / PAUSE_DBFS)"
+section "Input levels, primary bridge (for LIVE_AUDIO_SILENCE_THRESHOLD_DBFS / LIVE_AUDIO_PAUSE_DBFS)"
 grep -E 'Input level, last minute' "$log" | sed -E 's/^([0-9T:-]{16})[^ ]* .*last minute: /\1  /' | head -200 || true
 grep -oE 'p10=-?[0-9]+ p50=-?[0-9]+ p90=-?[0-9]+' "$log" |
   awk -F'[= ]' '{p10+=$2; p50+=$4; p90+=$6; n++} END {if (n) printf "  average over %d minutes: p10=%.0f p50=%.0f p90=%.0f dBFS\n", n, p10/n, p50/n, p90/n}'
