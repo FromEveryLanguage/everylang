@@ -278,30 +278,62 @@ def test_section_key_reduces_every_spelling_of_a_section_to_one_key():
     assert section_key('Spanish v2') == section_key('{Spanish V2}') == 'spanish v 2'
 
 
+# Each order below differs from the order the sections are written in and repeats
+# sections, so a parser that only dropped the header lines and kept the lyrics in
+# written order would fail every one of them.
+
+def test_order_interleaves_and_repeats_sections():
+    # The common shape: verses written first, the chorus once after them.
+    # The chorus has two slides, and every repeat must bring both.
+    lyrics = (
+        'Verse 1\namazing grace\n\n'
+        'Verse 2\ntwas grace\n\n'
+        'Verse 3\nthrough many dangers\n\n'
+        'Chorus\nthis is the chorus\n\nthis is the second line of the chorus\n\n'
+        'Ending\namen'
+    )
+    chorus = ['this is the chorus', 'this is the second line of the chorus']
+    assert ordered_slides(lyrics, '1, C, 2, C, 3, C, C, E, E') == [
+        'amazing grace', *chorus,
+        'twas grace', *chorus,
+        'through many dangers', *chorus, *chorus,
+        'amen', 'amen',
+    ]
+
+
 def test_e_in_the_order_is_the_ending():
-    lyrics = 'Verse 1\namazing grace\n\nEnding\namen'
-    assert ordered_slides(lyrics, '1, E, E') == ['amazing grace', 'amen', 'amen']
+    lyrics = 'Ending\namen\n\nVerse 1\namazing grace\n\nVerse 2\ntwas grace'
+    assert ordered_slides(lyrics, '1, E, 2, E, E') == ['amazing grace', 'amen', 'twas grace', 'amen', 'amen']
 
 
 def test_bare_name_in_the_order_finds_an_unnumbered_header():
     # "Vamp" / "Chorus ending" in the order; the lyrics header has no number either.
-    lyrics = 'Chorus 1\nhallelujah\n\nChorus Ending\nforever\n\nVamp\nsing it again'
-    assert ordered_slides(lyrics, 'C1, Chorus ending, Vamp, Vamp') == ['hallelujah', 'forever', 'sing it again', 'sing it again']
+    lyrics = 'Vamp\nsing it again\n\nChorus 1\nhallelujah\n\nChorus Ending\nforever'
+    assert ordered_slides(lyrics, 'C1, Vamp, C1, Vamp, Vamp, Chorus ending') == [
+        'hallelujah', 'sing it again', 'hallelujah', 'sing it again', 'sing it again', 'forever',
+    ]
 
 
 def test_braced_abbreviated_headers_match_abbreviated_order():
-    lyrics = '{V1}\nholy holy\n\n{PC1}\nlift your eyes\n\n{Spanish V2}\nsanto'
-    assert ordered_slides(lyrics, 'V1, Pc1, Spanish v2') == ['holy holy', 'lift your eyes', 'santo']
+    lyrics = '{V1}\nholy holy\n\n{Spanish V2}\nsanto\n\n{PC1}\nlift your eyes'
+    assert ordered_slides(lyrics, 'Pc1, V1, Pc1, Spanish v2, Pc1') == [
+        'lift your eyes', 'holy holy', 'lift your eyes', 'santo', 'lift your eyes',
+    ]
 
 
 def test_prechorus_header_starts_its_own_section():
+    # Before the fix "Prechorus" wasn't a header, so its lines joined the verse above.
     lyrics = 'Verse 1\nholy holy\n\nPrechorus 1\nlift your eyes\n\nChorus 1\nhallelujah'
-    assert ordered_slides(lyrics, 'Verse 1, Prechorus 1, C1') == ['holy holy', 'lift your eyes', 'hallelujah']
+    assert ordered_slides(lyrics, 'Verse 1, Prechorus 1, C1, Prechorus 1, C1, C1') == [
+        'holy holy', 'lift your eyes', 'hallelujah', 'lift your eyes', 'hallelujah', 'hallelujah',
+    ]
 
 
 def test_b_is_the_bridge_when_the_song_has_one():
     lyrics = 'Verse 1\nholy holy\n\nBridge\nlift your eyes\n\nBridge 2\nhallelujah'
-    assert ordered_slides(lyrics, '1, B, B2, B1') == ['holy holy', 'lift your eyes', 'hallelujah', 'lift your eyes']
+    assert ordered_slides(lyrics, 'B2, 1, B, B2, B1, 1') == [
+        'hallelujah', 'holy holy', 'lift your eyes', 'hallelujah', 'lift your eyes', 'holy holy',
+    ]
 
 
 def test_b_without_a_bridge_is_a_blank_slide_and_blank_is_blank():
@@ -310,4 +342,5 @@ def test_b_without_a_bridge_is_a_blank_slide_and_blank_is_blank():
 
 
 def test_trailing_comma_in_the_order_is_ignored():
-    assert ordered_slides('Verse 1\nholy holy', '1, 1,') == ['holy holy', 'holy holy']
+    lyrics = 'Verse 1\nholy holy\n\nVerse 2\nlift your eyes'
+    assert ordered_slides(lyrics, '2, 1, 2,') == ['lift your eyes', 'holy holy', 'lift your eyes']
