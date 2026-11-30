@@ -100,6 +100,7 @@ const onAir = (overrides: Partial<FeedSnapshot> = {}): FeedSnapshot => ({
   activeItemId: 'a',
   activeSlideIndex: 0,
   seq: 1,
+  sourceError: null,
   ...overrides,
 });
 
@@ -187,6 +188,17 @@ describe('POST /api/proclaim/snapshot', () => {
     expect(body).toMatchObject({ applied: false });
     expect(docs.size).toBe(0);
     expect(registry.recentWriters()).toHaveLength(1);
+  });
+
+  it("a sender that can't read Proclaim says so on its writer row, and stops once it can", async () => {
+    const base = await serve();
+    const refused = 'Connection refused at http://127.0.0.1:52195: Proclaim is not running, or is running but its local API is not listening';
+    await post(base, { snapshot: onAir({ onAir: false, sourceError: refused }), service: { host: 'mac' } });
+    expect(registry.recentWriters()).toMatchObject([{ writer: 'booth@mac', problem: refused }]);
+
+    await post(base, { snapshot: onAir({ onAir: false, seq: 2 }), service: { host: 'mac' } });
+    expect(registry.recentWriters()).toHaveLength(1);
+    expect(registry.recentWriters()[0].problem).toBeUndefined();
   });
 
   it('drops a reordered snapshot from the same process', async () => {

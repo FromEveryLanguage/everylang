@@ -41,6 +41,8 @@ export interface FeedSnapshot {
   activeItemId: string | null;
   activeSlideIndex: number | null;
   seq: number;
+  /** Why the sender couldn't read its source (e.g. Proclaim refusing connections), or null. */
+  sourceError: string | null;
 }
 
 const isString = (v: unknown): v is string => typeof v === 'string';
@@ -90,6 +92,7 @@ export function parseSnapshot(raw: unknown): FeedSnapshot | null {
     activeItemId: isString(r.activeItemId) ? r.activeItemId : null,
     activeSlideIndex: typeof r.activeSlideIndex === 'number' ? r.activeSlideIndex : null,
     seq: typeof r.seq === 'number' ? r.seq : 0,
+    sourceError: isString(r.sourceError) && r.sourceError ? r.sourceError : null,
   };
 }
 

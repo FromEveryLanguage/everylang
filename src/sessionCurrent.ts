@@ -96,6 +96,11 @@ export interface WriterSighting {
    * changing standing stays one row.
    */
   standby?: boolean;
+  /**
+   * The writer is alive but can't read its own source — a Proclaim service whose Proclaim
+   * refuses connections. Without it that sighting looked like a healthy off-air booth.
+   */
+  problem?: string;
 }
 
 /** A doc id must look like one before it becomes the answer everyone reads. */

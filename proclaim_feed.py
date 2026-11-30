@@ -116,6 +116,9 @@ class ProclaimFeed:
         self.revision_settle_timeout = revision_settle_timeout
         self._report_exception = report_exception or (lambda _e: None)
         self._seq = 0
+        # Why the last status poll failed, or None. Kept across reset(): it describes
+        # Proclaim, not the doc.
+        self._source_error: Optional[str] = None
         self.reset()
 
     @property
@@ -157,6 +160,7 @@ class ProclaimFeed:
                 active_item_id=None,
                 active_slide_index=None,
                 seq=self._seq,
+                source_error=self._source_error,
             )
 
         self._presentation_id = status.get('presentationId') or self._presentation_id
@@ -190,19 +194,51 @@ class ProclaimFeed:
     async def _fetch_status(self) -> Optional[Dict[str, Any]]:
         """Fetch current Proclaim status, or None when off air / unreachable.
 
-        Expected connectivity hiccups are swallowed (return None); they never raise, so a
-        Proclaim blip can't propagate into the runtime's connection handling.
+        Never raises, so a Proclaim blip can't propagate into the pusher. Off air (a 404)
+        and unreachable both return None; the difference is kept in ``_source_error`` and
+        rides the snapshot, because they need opposite responses from the operator.
         """
         try:
             status = await self.client.get_status()
-            return status or None
         except httpx.ConnectError:
-            logger.debug("Proclaim not reachable (not running?)")
+            # Nothing listening. Proclaim not running and Proclaim running with its local
+            # API not serving look identical from here; which one it was cost a service
+            # (Proclaim was up, the port wasn't), so the message names both.
+            self._note_source_error(
+                f"Connection refused at {self.base_url}: Proclaim is not running, "
+                f"or is running but its local API is not listening"
+            )
+            return None
+        except httpx.TimeoutException:
+            self._note_source_error(f"Proclaim did not answer at {self.base_url} (timed out)")
+            return None
+        except httpx.HTTPStatusError as e:
+            self._note_source_error(
+                f"Proclaim answered HTTP {e.response.status_code} for {e.request.url.path}", e
+            )
             return None
         except httpx.HTTPError as e:
-            logger.error(f"Error polling Proclaim: {e}")
-            self._report_exception(e)
+            self._note_source_error(f"Error polling Proclaim: {e!r}", e)
             return None
+        self._note_source_error(None)
+        return status or None
+
+    def _note_source_error(self, error: Optional[str], exc: Optional[Exception] = None) -> None:
+        """Log (and report) when Proclaim's reachability *changes*, not on every poll.
+
+        Logged at WARNING because the default log level hides DEBUG, and DEBUG is where
+        "not reachable" used to go: the log said nothing at all while Proclaim refused
+        every connection.
+        """
+        if error == self._source_error:
+            return
+        previous, self._source_error = self._source_error, error
+        if error is None:
+            logger.info(f"Proclaim is reachable again (was: {previous})")
+        else:
+            logger.warning(error)
+            if exc is not None:
+                self._report_exception(exc)
 
     async def _fetch_onair_presentation(self) -> Optional[Dict[str, Any]]:
         """Fetch the full on-air service order, or None on failure (swallowed like status)."""
