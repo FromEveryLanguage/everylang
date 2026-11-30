@@ -6,17 +6,17 @@ consumers react to, so it can later be replayed to drive the **real** consumers 
 Proclaim (or even no network) in the loop. This is the "simulated proclaim" mode of the replay
 harness, and the basis for a consumer regression test.
 
-Three roles share one dead-simple on-disk format (JSONL, one record per line):
+Two roles share one dead-simple on-disk format (JSONL, one record per line):
 
-- ``RecordingSlideFeed`` wraps a live feed and appends each polled snapshot; drop it in via
-  ``proclaim_service.py --record PATH`` during a live service. It changes nothing the consumers
-  see — the same snapshot is returned unmodified.
+- ``RecordingSlideFeed`` wraps a live feed and appends each polled snapshot that differs from
+  the last one written; drop it in via ``proclaim_service.py --record PATH`` during a live
+  service. It changes nothing the consumers see — the same snapshot is returned unmodified.
 - ``ReplaySlideFeed`` re-emits a recorded stream *as* a ``SlideFeed``, honoring the recorded
-  inter-snapshot timing (scaled), so the existing ``SlideSyncRuntime`` can replay a fixture
-  against a real Y-Sweet unchanged (``proclaim_service.py --replay PATH``).
-- ``replay_records_through_consumers`` plays a recording straight through a real
-  ``YjsSlidePublisher`` + ``SlideTranslator`` on a local Doc and returns it — the offline,
-  network-free path used by the replay regression test.
+  inter-snapshot timing (scaled), so the ordinary pusher can replay a fixture against a real
+  server unchanged (``proclaim_service.py --replay PATH``).
+
+The consumers now live on the server, so the offline consumer regression replays the
+committed fixture there (``slideSnapshotRoutes.test.ts``).
 
 Record line schema (one JSON object per line)::
 
@@ -25,6 +25,13 @@ Record line schema (one JSON object per line)::
 ``ts`` is the wall-clock time the snapshot was produced. Only inter-record *deltas* matter on
 replay (absolute times are normalized to the first record), matching issue #70's "timestamps
 recorded absolute, normalized to service-relative on replay."
+
+A line is written only when the snapshot changes (``content_key``: everything but ``seq``).
+Every snapshot carries the whole service — ~30 KB for a real one — and most polls repeat the
+last, so writing every poll made recordings grow by megabytes for a few slide changes. A record
+therefore means "this became the state at ``ts``, and stayed until the next record". The cost
+is that a recording no longer shows how long the state held *after its last line*, so a replay
+ends at the last change rather than when the recording stopped.
 
 Like ``slide_feed``, this module is dependency-light and has **no import-time side effects**,
 so it imports cleanly in tests without a configured environment.
@@ -49,7 +56,7 @@ from typing import (
 
 import anyio
 
-from slide_feed import FeedSnapshot, SessionInfo, SlideFeed, SnapshotBus
+from slide_feed import FeedSnapshot, SessionInfo, SlideFeed, content_key
 
 logger = logging.getLogger(__name__)
 
@@ -95,8 +102,9 @@ def write_records(path: PathLike, records: List[SnapshotRecord]) -> None:
 class RecordingSlideFeed:
     """A ``SlideFeed`` that transparently records every snapshot the wrapped feed produces.
 
-    Delegates ``poll``/``reset`` to the inner feed and appends the polled snapshot to a JSONL
-    file as a side effect. The file is opened lazily on first poll, in append mode, and flushed
+    Delegates ``poll``/``reset`` to the inner feed and, as a side effect, appends the polled
+    snapshot to a JSONL file when it differs from the last one written. Each recorder writes its
+    first poll whatever the file already holds, so a restart is visible in the recording. The file is opened lazily on first poll, in append mode, and flushed
     per line, so a recording survives a crash and can be tailed live. A write failure is logged
     and swallowed — recording must never take the live service down.
     """
@@ -112,6 +120,7 @@ class RecordingSlideFeed:
         self._path = Path(path)
         self._clock = clock
         self._file: Optional[Any] = None
+        self._last_key: Optional[str] = None
 
     def _ensure_open(self) -> Any:
         if self._file is None:
@@ -122,10 +131,14 @@ class RecordingSlideFeed:
 
     async def poll(self) -> FeedSnapshot:
         snap = await self._feed.poll()
+        key = content_key(snap)
+        if key == self._last_key:
+            return snap
         try:
             f = self._ensure_open()
             f.write(SnapshotRecord(self._clock(), snap).to_json_line() + '\n')
             f.flush()
+            self._last_key = key
         except OSError as e:
             logger.warning(f"Failed to record snapshot (continuing live): {e}")
         return snap
@@ -146,13 +159,19 @@ def _off_air_after(records: List[SnapshotRecord]) -> FeedSnapshot:
 
 
 class ReplaySlideFeed:
-    """Re-emit a recorded snapshot stream as a ``SlideFeed`` for ``SlideSyncRuntime``.
+    """Re-emit a recorded snapshot stream as a ``SlideFeed``.
 
     Honors the recorded inter-snapshot timing (scaled by ``time_scale``) so a replay against a
     real Y-Sweet reproduces the original slide-change cadence; ``time_scale=0`` replays as fast
     as possible (used by tests). When the stream is exhausted it reports off air — the natural
-    "service ended" — which makes the runtime disconnect, and it keeps returning off air
-    thereafter. ``reset`` is a no-op: a replay is a fixed stream, not a live source with caches.
+    "service ended" — and it keeps returning off air
+    thereafter.
+
+    A recording holds only changes, so the gap to the next record can be minutes. ``poll``
+    waits at most ``max_wait`` (real seconds) and, if the next record is still not due, returns
+    the current snapshot again. Blocking for the whole gap would starve the pusher's heartbeat,
+    and the server stops following a sender it has not heard from in ``SOURCE_SILENCE_MS``
+    (``slideSync.ts``). ``max_wait=None`` waits out the whole gap. ``reset`` is a no-op: a replay is a fixed stream, not a live source with caches.
 
     ``clock``/``sleep`` are injectable so timing can be driven deterministically in tests.
     """
@@ -162,11 +181,13 @@ class ReplaySlideFeed:
         records: List[SnapshotRecord],
         *,
         time_scale: float = 1.0,
+        max_wait: Optional[float] = 5.0,
         clock: Callable[[], float] = anyio.current_time,
         sleep: Callable[[float], Awaitable[None]] = anyio.sleep,
     ):
         self._records = list(records)
         self._time_scale = time_scale
+        self._max_wait = max_wait
         self._clock = clock
         self._sleep = sleep
         self._index = 0
@@ -186,6 +207,9 @@ class ReplaySlideFeed:
         elapsed = self._clock() - self._start_mono
         delay = target_offset - elapsed
         if delay > 0:
+            if self._max_wait is not None and delay > self._max_wait and self._index > 0:
+                await self._sleep(self._max_wait)
+                return self._records[self._index - 1].snapshot
             await self._sleep(delay)
 
         self._index += 1
@@ -193,78 +217,3 @@ class ReplaySlideFeed:
 
     def reset(self) -> None:
         pass
-
-
-def _expected_translation_keys(
-    records: List[SnapshotRecord], languages: List[str]
-) -> List[str]:
-    """Every (language, non-empty slide) key the translator should eventually cover."""
-    from proclaim_lib import slide_translation_key
-
-    keys: List[str] = []
-    seen = set()
-    for record in records:
-        for item in record.snapshot.items.values():
-            for slide in item.slides:
-                if not slide.strip():
-                    continue
-                for language in languages:
-                    key = slide_translation_key(language, slide)
-                    if key not in seen:
-                        seen.add(key)
-                        keys.append(key)
-    return keys
-
-
-async def replay_records_through_consumers(
-    records: List[SnapshotRecord],
-    languages: List[str],
-    translate_fn: Callable[..., Awaitable[Optional[Dict[str, Any]]]],
-    *,
-    doc: Optional[Any] = None,
-    time_scale: float = 0.0,
-    scan_interval: float = 0.001,
-    settle_timeout: float = 5.0,
-) -> Any:
-    """Replay a recording through the REAL consumers on one Doc; return the Doc.
-
-    Mirrors the runtime's per-cycle fan-out — ``publisher.apply`` inline plus ``bus.publish``
-    to wake the translator, and (like the runtime) applies **only on-air snapshots** — without
-    any Y-Sweet or Proclaim. Waits until the translator has covered every slide seen in the
-    recording (or ``settle_timeout`` elapses) before returning, so callers can assert a settled
-    end-state. Network-free; this is the offline half of the "simulated proclaim" mode and the
-    engine of the replay regression test.
-    """
-    from pycrdt import Doc
-
-    from slide_translator import SlideTranslator
-    from yjs_publisher import YjsSlidePublisher
-
-    doc = doc if doc is not None else Doc()
-    publisher = YjsSlidePublisher()
-    publisher.bind(doc)
-    translator = SlideTranslator(translate_fn, languages, scan_interval=scan_interval)
-    translator.bind(doc)
-    feed = ReplaySlideFeed(records, time_scale=time_scale)
-    bus = SnapshotBus()
-
-    expected = _expected_translation_keys(records, languages)
-
-    async with anyio.create_task_group() as tg:
-        tg.start_soon(translator.run, bus)
-
-        for _ in range(len(records)):
-            snap = await feed.poll()
-            if not snap.on_air:
-                continue  # off-air (lead-in / end) drives no consumer writes, as in the runtime
-            publisher.apply(snap)
-            bus.publish(snap)
-
-        if expected:
-            with anyio.move_on_after(settle_timeout):
-                while not all(k in translator.translations_map for k in expected):
-                    await anyio.sleep(scan_interval)
-
-        tg.cancel_scope.cancel()
-
-    return doc

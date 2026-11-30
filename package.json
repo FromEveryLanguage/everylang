@@ -11,7 +11,7 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "dev:server": "node server.ts",
-    "dev:ysweet": "npx y-sweet@latest serve ./ysweet_data --port 5007",
+    "dev:ysweet": "npx y-sweet@0.9.1 serve ./ysweet_data --port 5007",
     "test": "vitest"
   },
   "dependencies": {
@@ -63,7 +63,7 @@
     "@types/uuid": "^10.0.0",
     "@types/ws": "^8",
     "@vitejs/plugin-react": "^6.0.3",
-    "@vitest/ui": "^4.0.8",
+    "@vitest/ui": "^5.0.5",
     "eslint": "^9.39.0",
     "eslint-plugin-react": "^7.37.5",
     "eslint-plugin-react-hooks": "^7.0.1",
@@ -72,7 +72,7 @@
     "jsdom": "^29.1.1",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.22.0",
-    "vite": "^8.1.5",
-    "vitest": "^4.0.8"
+    "vite": "^8.3.5",
+    "vitest": "^5.0.5"
   }
 }

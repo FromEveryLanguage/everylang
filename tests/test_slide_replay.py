@@ -3,24 +3,22 @@
 Covers the three roles in ``slide_replay``:
 - ``RecordingSlideFeed`` transparently records what a live feed emits (round-trips through JSON).
 - ``ReplaySlideFeed`` re-emits a recording as a ``SlideFeed``, honoring scaled timing.
-- ``replay_records_through_consumers`` replays the committed synthetic fixture through the
-  **real** ``YjsSlidePublisher`` + ``SlideTranslator`` — the network-free consumer regression.
+
+The consumers now live on the server; ``slideSnapshotRoutes.test.ts`` replays the committed
+fixture through them.
 """
 
+import json
 from pathlib import Path
 
 import anyio
 import pytest
-from pycrdt import Map
-
-from proclaim_lib import slide_translation_key, slides_hash
 from slide_feed import FeedItem, FeedSnapshot, SessionInfo
 from slide_replay import (
     ReplaySlideFeed,
     RecordingSlideFeed,
     SnapshotRecord,
     load_records,
-    replay_records_through_consumers,
 )
 
 from tests.helpers import FakeFeed, on_air_snap, off_air_snap
@@ -28,14 +26,6 @@ from tests.helpers import FakeFeed, on_air_snap, off_air_snap
 pytestmark = pytest.mark.anyio
 
 FIXTURE = Path(__file__).parent / 'fixtures' / 'synthetic_service.jsonl'
-LANGS = ['French', 'Spanish']
-
-
-async def _fake_translate(slides, title, item_id, existing, doc_id):
-    return {
-        lang: [{'text': f'{lang}:{s}', 'status': 'auto', 'provenance': 'llm'} for s in slides]
-        for lang in LANGS
-    }
 
 
 # -- RecordingSlideFeed --------------------------------------------------------
@@ -80,6 +70,38 @@ async def test_recording_feed_appends_across_reopen(tmp_path):
     assert [r.snapshot.active_item_id for r in records] == ['a', 'b']
 
 
+async def test_recording_feed_writes_only_changes(tmp_path):
+    """An unchanged poll writes nothing; ``seq`` alone moving is not a change."""
+    a0, a1 = on_air_snap(item='a', slide=0), on_air_snap(item='a', slide=1)
+    a0_again = FeedSnapshot.from_json({**a0.to_json(), 'seq': a0.seq + 7})
+    inner = FakeFeed([a0, a0_again, a0, a1, a1, a0])
+    path = tmp_path / 'rec.jsonl'
+    now = [0.0]
+    feed = RecordingSlideFeed(inner, path, clock=lambda: now[0])
+
+    returned = []
+    for t in range(6):
+        now[0] = float(t)
+        returned.append(await feed.poll())
+    feed.close()
+
+    # Still transparent: every poll comes back, including the ones not written.
+    assert [s.to_json() for s in returned] == [s.to_json() for s in [a0, a0_again, a0, a1, a1, a0]]
+    records = load_records(path)
+    assert [(r.ts, r.snapshot.active_slide_index) for r in records] == [(0.0, 0), (3.0, 1), (5.0, 0)]
+
+
+async def test_recording_feed_writes_first_poll_after_reopen(tmp_path):
+    """A restarted recorder writes its first snapshot even if the file ends with the same one."""
+    path = tmp_path / 'rec.jsonl'
+    for ts in (1.0, 2.0):
+        feed = RecordingSlideFeed(FakeFeed([on_air_snap(item='a')]), path, clock=lambda: ts)
+        await feed.poll()
+        feed.close()
+
+    assert [r.ts for r in load_records(path)] == [1.0, 2.0]
+
+
 # -- ReplaySlideFeed -----------------------------------------------------------
 
 
@@ -99,7 +121,9 @@ async def test_replay_feed_honors_scaled_timing():
     async def fake_sleep(d):
         slept.append(d)
 
-    feed = ReplaySlideFeed(records, time_scale=2.0, clock=lambda: 1000.0, sleep=fake_sleep)
+    feed = ReplaySlideFeed(
+        records, time_scale=2.0, max_wait=None, clock=lambda: 1000.0, sleep=fake_sleep
+    )
 
     first = await feed.poll()
     second = await feed.poll()
@@ -110,6 +134,28 @@ async def test_replay_feed_honors_scaled_timing():
     assert third.active_item_id == 'b'
     # Deltas 3s and 4s from the first record, scaled ×2 (clock is frozen so no elapsed offset).
     assert slept == [6.0, 8.0]
+
+
+async def test_replay_feed_repeats_current_snapshot_through_a_long_gap():
+    """A gap longer than ``max_wait`` is waited out in steps, re-emitting the current
+    snapshot, so the pusher keeps heartbeating through a quiet stretch of a recording."""
+    records = [
+        _rec(100.0, on_air_snap(item='a', slide=0)),
+        _rec(112.0, on_air_snap(item='a', slide=1)),
+    ]
+    now = [0.0]
+    slept = []
+
+    async def fake_sleep(d):
+        slept.append(d)
+        now[0] += d
+
+    feed = ReplaySlideFeed(records, max_wait=5.0, clock=lambda: now[0], sleep=fake_sleep)
+
+    slides = [(await feed.poll()).active_slide_index for _ in range(4)]
+
+    assert slides == [0, 0, 0, 1]
+    assert slept == [5.0, 5.0, 2.0]
 
 
 async def test_replay_feed_reports_off_air_when_exhausted():
@@ -131,54 +177,9 @@ async def test_replay_feed_empty_is_off_air():
     assert snap.on_air is False
 
 
-# -- End-to-end replay through the real consumers ------------------------------
-
-
-async def test_synthetic_fixture_replays_through_real_consumers():
-    """The committed fixture, replayed through real consumers, settles to the expected doc."""
+def test_synthetic_fixture_loads_and_round_trips():
+    """The committed fixture (which the server-side replay test drives) stays loadable."""
     records = load_records(FIXTURE)
-    doc = await replay_records_through_consumers(records, LANGS, _fake_translate)
-
-    pub_order = doc.get('proclaimServiceOrder', type=Map)
-    presentations = doc.get('proclaimPresentations', type=Map)
-    status = doc.get('proclaimStatus', type=Map)
-    translations = doc.get('slideTranslations', type=Map)
-
-    # Publisher: full order + every presentation, with content hashes intact.
-    assert list(pub_order['order']) == ['welcome', 'song1', 'sermon']
-    assert set(presentations.keys()) == {'welcome', 'song1', 'sermon'}
-    assert presentations['song1']['itemKind'] == 'SongLyrics'
-    assert presentations['welcome']['slidesHash'] == slides_hash(
-        ['Welcome to the service', 'Please stand']
-    )
-
-    # Status reflects the last ON-AIR snapshot (the trailing off-air drives no write).
-    assert status['itemId'] == 'sermon'
-    assert status['slideIndex'] == 1
-
-    # Translator: every non-empty slide × language covered.
-    for item in presentations.values():
-        for slide in item['slides']:
-            for lang in LANGS:
-                key = slide_translation_key(lang, slide)
-                assert key in translations
-                assert translations[key]['text'] == f'{lang}:{slide}'
-
-
-async def test_replay_is_deterministic_across_runs():
-    """Same recording → same settled doc state (the point of a replay regression)."""
-    records = load_records(FIXTURE)
-
-    async def snapshot_of(doc):
-        return {
-            'order': list(doc.get('proclaimServiceOrder', type=Map)['order']),
-            'status': dict(doc.get('proclaimStatus', type=Map).items()),
-            'translations': {
-                k: v['text']
-                for k, v in doc.get('slideTranslations', type=Map).items()
-            },
-        }
-
-    doc_a = await replay_records_through_consumers(records, LANGS, _fake_translate)
-    doc_b = await replay_records_through_consumers(records, LANGS, _fake_translate)
-    assert await snapshot_of(doc_a) == await snapshot_of(doc_b)
+    assert records and records[0].snapshot.on_air is False
+    for record in records:
+        assert SnapshotRecord.from_json_obj(json.loads(record.to_json_line())) == record
