@@ -192,7 +192,7 @@ describe('draftItemTranslations', () => {
     ]);
   });
 
-  it('captures the raw conversation verbatim and ends on the model end-of-turn', async () => {
+  it('captures the raw conversation verbatim and ends at set_translations, without a closing turn', async () => {
     const args = {
       languages: [{ language: 'French', segments: [{ segmentId: 0, translation: 'Bonjour' }] }],
     };
@@ -208,10 +208,11 @@ describe('draftItemTranslations', () => {
     });
 
     expect(result.French[0].translatedText).toBe('Bonjour');
-    // Two rounds: the set_translations call, then the closing turn with no calls.
-    expect(generateContent).toHaveBeenCalledTimes(2);
-    // Raw history kept verbatim: prompt, model tool call, our tool result, model closing text.
-    expect(captured?.map((c) => c.role)).toEqual(['user', 'model', 'user', 'model']);
+    // One round: a first draft ends at set_translations rather than paying for a turn that
+    // resends the whole history only to say "done".
+    expect(generateContent).toHaveBeenCalledTimes(1);
+    // Raw history kept verbatim and well-formed for a follow-up: prompt, tool call, our result.
+    expect(captured?.map((c) => c.role)).toEqual(['user', 'model', 'user']);
     expect(captured?.[1].parts?.[0].functionCall?.name).toBe('set_translations');
     expect(captured?.[2].parts?.[0].functionResponse?.name).toBe('set_translations');
   });
@@ -458,17 +459,19 @@ describe('token usage accounting', () => {
     const args = {
       languages: [{ language: 'French', segments: [{ segmentId: 0, translation: 'Bonjour' }] }],
     };
+    // Two rounds: a lookup (refused for missing arguments, so no network), then the draft.
+    const lookup = { name: 'lookup_bible_passage', args: {} };
     const callPart = { functionCall: { name: 'set_translations', args } };
     const generateContent = vi
       .fn()
       .mockResolvedValueOnce({
-        functionCalls: [{ name: 'set_translations', args }],
-        candidates: [{ content: { role: 'model', parts: [callPart] } }],
+        functionCalls: [lookup],
+        candidates: [{ content: { role: 'model', parts: [{ functionCall: lookup }] } }],
         usageMetadata: { promptTokenCount: 1000, cachedContentTokenCount: 0, candidatesTokenCount: 20, totalTokenCount: 1020 },
       })
       .mockResolvedValueOnce({
-        functionCalls: [],
-        candidates: [{ content: { role: 'model', parts: [{ text: 'Done.' }] } }],
+        functionCalls: [{ name: 'set_translations', args }],
+        candidates: [{ content: { role: 'model', parts: [callPart] } }],
         usageMetadata: { promptTokenCount: 1100, cachedContentTokenCount: 950, candidatesTokenCount: 10, totalTokenCount: 1110 },
       });
     const provider = {
