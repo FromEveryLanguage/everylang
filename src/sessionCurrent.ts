@@ -97,8 +97,8 @@ export interface WriterSighting {
    */
   standby?: boolean;
   /**
-   * The writer is alive but can't read its own source — a Proclaim service whose Proclaim
-   * refuses connections. Without it that sighting looked like a healthy off-air booth.
+   * The writer is alive but can't read its own source (e.g. a Proclaim service whose
+   * Proclaim refuses connections). Absent when the writer is healthy.
    */
   problem?: string;
 }

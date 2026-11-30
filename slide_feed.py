@@ -105,8 +105,6 @@ class FeedSnapshot:
     seq: int = 0
     #: Why the source couldn't be read, or None when it could. Distinct from ``on_air``:
     #: an off-air snapshot with an error means "couldn't ask", not "nothing is showing".
-    #: Without it, Proclaim not listening on its port looked exactly like a quiet
-    #: pre-service booth, in the log and on /status alike.
     source_error: Optional[str] = None
 
     def to_json(self) -> Dict[str, Any]:

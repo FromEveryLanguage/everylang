@@ -201,9 +201,8 @@ class ProclaimFeed:
         try:
             status = await self.client.get_status()
         except httpx.ConnectError:
-            # Nothing listening. Proclaim not running and Proclaim running with its local
-            # API not serving look identical from here; which one it was cost a service
-            # (Proclaim was up, the port wasn't), so the message names both.
+            # Nothing listening. "Not running" and "running, API not listening" are
+            # indistinguishable here and need different fixes, so the message names both.
             self._note_source_error(
                 f"Connection refused at {self.base_url}: Proclaim is not running, "
                 f"or is running but its local API is not listening"
@@ -226,9 +225,8 @@ class ProclaimFeed:
     def _note_source_error(self, error: Optional[str], exc: Optional[Exception] = None) -> None:
         """Log (and report) when Proclaim's reachability *changes*, not on every poll.
 
-        Logged at WARNING because the default log level hides DEBUG, and DEBUG is where
-        "not reachable" used to go: the log said nothing at all while Proclaim refused
-        every connection.
+        WARNING, not DEBUG: an unreachable Proclaim means no slides, and the default log
+        level must show it.
         """
         if error == self._source_error:
             return
