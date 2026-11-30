@@ -41,11 +41,16 @@ describe('liveAudioLevels', () => {
     expect(isDigitalSilence(openRoom)).toBe(false);
   });
 
-  it('hears speech by its loud frames, even when the median sits under the pause bar', () => {
+  it('hears speech by its loud frames, even when the median is low', () => {
     expect(soundsLikeSpeech(talking)).toBe(true);
     expect(soundsLikeSpeech(quietPrayer)).toBe(true); // p50 -45: the median alone would miss it
     expect(soundsLikeSpeech(openRoom)).toBe(false);
     expect(soundsLikeSpeech(muted)).toBe(false);
+  });
+
+  it('does not call a minute where the board channel opened half-way speech', () => {
+    // 2026-11-29 10:25: muted, then the channel opened onto the room before the prayer.
+    expect(soundsLikeSpeech(minute(T0, -100, -100, -48))).toBe(false);
   });
 
   it('counts a segment that overlaps the minute at either end', () => {

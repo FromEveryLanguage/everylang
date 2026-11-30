@@ -65,7 +65,7 @@ export function readInputLevels(raw: readonly unknown[]): InputLevelMinute[] {
       p90: r.p90!,
       belowPausePct: typeof r.belowPausePct === "number" ? r.belowPausePct : 0,
       pauses: typeof r.pauses === "number" ? r.pauses : 0,
-      pauseDbfs: typeof r.pauseDbfs === "number" ? r.pauseDbfs : -40,
+      pauseDbfs: typeof r.pauseDbfs === "number" ? r.pauseDbfs : -60,
       voiceDbfs: typeof r.voiceDbfs === "number" ? r.voiceDbfs : null,
     });
   }
@@ -78,14 +78,18 @@ export function isDigitalSilence(m: InputLevelMinute): boolean {
 }
 
 /**
- * A minute that sounds like someone talking: its loud frames (p90) clear the pause bar.
- * Not the median: speech is half gaps between words, and on 2026-11-29 the board sent
- * a talking minute's median at -45 to -39 dBFS, either side of the -40 bar. Its p90 sat
- * near -35 while an open channel with nobody talking stayed under -65. The bar is the
- * pause counter's, so the two never disagree about what quiet means.
+ * A minute's loud frames (p90) at or above this read as someone talking. Measured, not
+ * derived from the pause bar: across the four services in the 2026-11 logs (469 minutes),
+ * this is the bar that flags exactly the six minutes Gemini heard speech and wrote nothing
+ * (2026-11-29, 10:26-10:31) and no others. Lower bars also catch the half-muted minutes
+ * where the board channel opens or closes; the median would miss quiet talking minutes,
+ * whose medians run down to -56 while their p90 stays above -40.
  */
+export const SPEECH_P90_DBFS = -45;
+
+/** A minute that sounds like someone talking. */
 export function soundsLikeSpeech(m: InputLevelMinute): boolean {
-  return m.p90 >= m.pauseDbfs;
+  return m.p90 >= SPEECH_P90_DBFS;
 }
 
 /**
