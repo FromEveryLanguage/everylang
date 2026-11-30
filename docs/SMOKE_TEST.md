@@ -102,6 +102,7 @@ an incident happens that this list would not have caught, add a line.
 
       curl -X POST localhost:8000/api/livekit/translate/simulate \
         -H 'content-type: application/json' \
+        -H "x-write-key: $WRITE_KEY" \
         -d '{"sessionId":"doc-YYYY-MM-DD","scenario":"fullReconnect"}'
 
       Translated audio and transcript must resume within a few seconds. In the server log:

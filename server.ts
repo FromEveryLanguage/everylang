@@ -637,7 +637,7 @@ app.get('/api/livekit/translate/status', (req, res) => {
 // means running a whole service and hoping. With it, the check takes seconds:
 //
 //   curl -X POST localhost:8000/api/livekit/translate/simulate \
-//     -H 'content-type: application/json' \
+//     -H 'content-type: application/json' -H "x-write-key: $WRITE_KEY" \
 //     -d '{"sessionId":"doc-2026-07-13","scenario":"fullReconnect"}'
 //
 // `"scenario":"geminiGoAway"` (optional `"timeLeftS"`) instead fakes Gemini's ~9-minute
@@ -647,6 +647,8 @@ app.get('/api/livekit/translate/status', (req, res) => {
 // trigger "reconnected". See docs/live-audio-resilience.md.
 //
 // Chaos endpoint: refuses to run in production, since it deliberately breaks a live room.
+// Also behind a write key (`requireWriteKey`), so it follows WRITE_AUTH_MODE: in `observe`
+// mode a missing key is logged, not refused.
 const SIMULATE_SCENARIOS: Record<string, SimulateScenarioKind> = {
   fullReconnect: SimulateScenarioKind.SIMULATE_FULL_RECONNECT,
   signalReconnect: SimulateScenarioKind.SIMULATE_SIGNAL_RECONNECT,
@@ -655,7 +657,7 @@ const SIMULATE_SCENARIOS: Record<string, SimulateScenarioKind> = {
   serverLeave: SimulateScenarioKind.SIMULATE_SERVER_LEAVE,
 };
 
-app.post('/api/livekit/translate/simulate', async (req, res) => {
+app.post('/api/livekit/translate/simulate', requireWriteKey('/api/livekit/translate/simulate'), async (req, res) => {
   try {
     if (process.env.NODE_ENV === 'production' && process.env.ALLOW_CHAOS_ENDPOINT !== '1') {
       return res.status(403).json({ error: 'Chaos endpoint disabled in production' });
