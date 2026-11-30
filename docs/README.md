@@ -20,6 +20,9 @@ Short, surfaced-not-comprehensive documentation. Coding agents can grep; humans 
   the landing page has no card for): the `|`/`,` grammar and copyable examples.
 - [WRITE_KEYS.md](WRITE_KEYS.md) — shared-key write authorization: what needs a key, the
   observe→enforce rollout, how each device is given one, and how to rotate.
+- [LIVE_AUDIO_CALIBRATION.md](LIVE_AUDIO_CALIBRATION.md) — setting the live-audio level bars
+  (silence gating, pause bar) for a new sound board: one service, one report, and how to read
+  the `/status` level chart. **Do this for every new deployment or board.**
 - [OBSERVABILITY.md](OBSERVABILITY.md) — what to observe about the live-audio backend
   (status/liveness) and where to pull it from: PostHog events, in-process state, LiveKit, Yjs.
 - [live-audio-resilience.md](live-audio-resilience.md) — how the translation bridge survives

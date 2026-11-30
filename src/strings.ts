@@ -146,6 +146,11 @@ export interface AppStrings {
   statusInputLevelsLegendPauseBar: string;
   statusInputLevelsLegendVoiceBar: string;
   statusInputLevelsLegendMuted: string;
+  statusInputLevelsHelpSummary: string;
+  statusInputLevelsHelpBands: string;
+  statusInputLevelsHelpMuted: string;
+  statusInputLevelsHelpRed: string;
+  statusInputLevelsHelpCalibrate: string;
 
   // Layout diagram component labels
 
@@ -317,6 +322,11 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     statusInputLevelsLegendPauseBar: 'pause bar',
     statusInputLevelsLegendVoiceBar: 'voice bar',
     statusInputLevelsLegendMuted: 'muted',
+    statusInputLevelsHelpSummary: 'How to read this',
+    statusInputLevelsHelpBands: 'While someone talks, the blue bands should sit well above the dashed pause line, with their bottoms (the gaps between words) dipping below it. Bands hugging the line mean session swaps will land mid-word; bands far below everything mean the send to this channel is low.',
+    statusInputLevelsHelpMuted: 'A grey stub at the bottom is a minute the channel was muted. The amber voice line, when silence gating is on, should be under every band: only muted minutes may fall below it.',
+    statusInputLevelsHelpRed: 'Red under healthy bands means Gemini heard speech and wrote nothing. That is not a level problem; the one time it happened, the next session swap (Gemini swaps every ~10 minutes) cleared it.',
+    statusInputLevelsHelpCalibrate: 'New sound board, channel or gain? Recalibrate after one service:',
     slideReviewTitle: 'Slide Translation Review',
     loadOnAirItem: 'Load on-air item',
     reTranslate: 'Re-translate',
@@ -478,6 +488,11 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     statusInputLevelsLegendPauseBar: 'seuil de pause',
     statusInputLevelsLegendVoiceBar: 'seuil de voix',
     statusInputLevelsLegendMuted: 'coupé',
+    statusInputLevelsHelpSummary: 'Comment lire ce graphique',
+    statusInputLevelsHelpBands: 'Quand quelqu’un parle, les bandes bleues doivent se tenir bien au-dessus de la ligne de pause en pointillés, leur bas (les silences entre les mots) passant en dessous. Des bandes collées à la ligne signifient que les changements de session tomberont au milieu d’un mot ; des bandes tout en bas signifient que le niveau envoyé sur ce canal est faible.',
+    statusInputLevelsHelpMuted: 'Un petit trait gris en bas est une minute où le canal était coupé. La ligne de voix orange, quand la coupure sur silence est activée, doit passer sous toutes les bandes : seules les minutes coupées peuvent tomber en dessous.',
+    statusInputLevelsHelpRed: 'Du rouge sous des bandes normales signifie que Gemini a entendu la parole sans rien écrire. Ce n’est pas un problème de niveau ; la seule fois où c’est arrivé, le changement de session suivant (Gemini en change toutes les ~10 minutes) l’a réglé.',
+    statusInputLevelsHelpCalibrate: 'Nouvelle table, nouveau canal ou gain modifié ? Recalibrez après un service :',
     slideReviewTitle: 'Révision des traductions de diapositives',
     loadOnAirItem: 'Charger l’élément à l’antenne',
     reTranslate: 'Retraduire',
@@ -639,6 +654,11 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     statusInputLevelsLegendPauseBar: 'umbral de pausa',
     statusInputLevelsLegendVoiceBar: 'umbral de voz',
     statusInputLevelsLegendMuted: 'silenciado',
+    statusInputLevelsHelpSummary: 'Cómo leer esto',
+    statusInputLevelsHelpBands: 'Mientras alguien habla, las bandas azules deben quedar bien por encima de la línea de pausa discontinua, con su parte baja (los silencios entre palabras) bajando de ella. Bandas pegadas a la línea significan que los cambios de sesión caerán a mitad de palabra; bandas muy abajo significan que el envío a este canal es bajo.',
+    statusInputLevelsHelpMuted: 'Una marca gris abajo es un minuto con el canal silenciado. La línea de voz ámbar, cuando el corte por silencio está activo, debe quedar bajo todas las bandas: solo los minutos silenciados pueden caer por debajo.',
+    statusInputLevelsHelpRed: 'Rojo bajo bandas normales significa que Gemini oyó habla y no escribió nada. No es un problema de nivel; la única vez que pasó, el siguiente cambio de sesión (Gemini cambia cada ~10 minutos) lo resolvió.',
+    statusInputLevelsHelpCalibrate: '¿Mesa, canal o ganancia nuevos? Vuelva a calibrar después de un servicio:',
     slideReviewTitle: 'Revisi\u00f3n de traducciones de diapositivas',
     loadOnAirItem: 'Cargar elemento al aire',
     reTranslate: 'Retraducir',
@@ -800,6 +820,11 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     statusInputLevelsLegendPauseBar: 'limit poz',
     statusInputLevelsLegendVoiceBar: 'limit vwa',
     statusInputLevelsLegendMuted: 'koupe',
+    statusInputLevelsHelpSummary: 'Kijan pou li sa a',
+    statusInputLevelsHelpBands: 'Pandan yon moun ap pale, bann ble yo dwe rete byen anwo liy poz an tirè a, ak anba yo (espas ant mo yo) desann pi ba li. Si bann yo kole sou liy lan, chanjman sesyon yo ap tonbe nan mitan yon mo; si bann yo byen ba anba tout bagay, nivo ki voye sou kanal sa a twò fèb.',
+    statusInputLevelsHelpMuted: 'Yon ti mak gri anba a se yon minit kanal la te koupe. Liy vwa jòn nan, lè koupe sou silans aktive, dwe rete anba tout bann yo: se sèlman minit ki koupe ki ka tonbe pi ba li.',
+    statusInputLevelsHelpRed: 'Wouj anba bann ki nòmal vle di Gemini tande pawòl men li pa ekri anyen. Se pa yon pwoblèm nivo; sèl fwa sa te rive, chanjman sesyon ki te vini apre a (Gemini chanje chak ~10 minit) te regle l.',
+    statusInputLevelsHelpCalibrate: 'Nouvo tab son, nouvo kanal oswa gain ki chanje? Rekalibre apre yon sèvis:',
     slideReviewTitle: 'Revizyon Tradiksyon Diapozitiv',
     loadOnAirItem: 'Chaje eleman k ap pase a',
     reTranslate: 'Retradui',

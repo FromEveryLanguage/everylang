@@ -87,10 +87,36 @@ echo "flushed buffered input: $(count 'Flushing [0-9]+ buffered')   dropped inpu
 
 section "Input levels, primary bridge (for LIVE_AUDIO_SILENCE_THRESHOLD_DBFS / LIVE_AUDIO_PAUSE_DBFS)"
 grep -E 'Input level, last minute' "$log" | sed -E 's/^([0-9T:-]{16})[^ ]* .*last minute: /\1  /' | head -200 || true
-grep -oE 'p10=-?[0-9]+ p50=-?[0-9]+ p90=-?[0-9]+' "$log" |
-  awk -F'[= ]' '{p10+=$2; p50+=$4; p90+=$6; n++} END {if (n) printf "  average over %d minutes: p10=%.0f p50=%.0f p90=%.0f dBFS\n", n, p10/n, p50/n, p90/n}'
-# A swap waits for a pause; a minute with none is a minute where it would hit the deadline.
-grep -oE '[0-9]+ pauses' "$log" | awk '{n++; if ($1 == 0) z++} END {if (n) printf "  minutes with no pause at the bar: %d of %d\n", z, n}'
+# Calibration (docs/LIVE_AUDIO_CALIBRATION.md). Minutes are split the way the bars care
+# about: muted (digital zero), talking (loud frames at /status's speech bar, -45), and an
+# open channel with nobody talking. Averaging them together hides all three.
+grep -oE 'p10=-?[0-9]+ p50=-?[0-9]+ p90=-?[0-9]+ dBFS; below pause bar [0-9]+%, [0-9]+ pauses' "$log" |
+  awk -F'[= %,;]+' '
+    function pct(a, n, q,   i, j, t) {  # insertion sort; a few hundred values at most
+      for (i = 2; i <= n; i++) { t = a[i]; for (j = i - 1; j >= 1 && a[j] > t; j--) a[j+1] = a[j]; a[j+1] = t }
+      return n ? a[int(q * (n - 1)) + 1] : "n/a"
+    }
+    function med(a, n) { return pct(a, n, 0.5) }
+    { p10 = $2; p50 = $4; p90 = $6; pauses = $(NF-1)
+      if (p90 <= -100) { muted++; next }
+      if (p10 > -100 && (lowlive == "" || p10 < lowlive)) lowlive = p10
+      if (p90 >= -45) {
+        t++; tp10[t] = p10; tp50[t] = p50; tpa[t] = pauses
+        if (p10 > -100) { f++; fp50[f] = p50 }  # quiet-speech stat skips half-muted minutes
+        if (pauses == 0) nopause++
+      } else { o++; if (oq == "" || p90 > oq) oq = p90 }
+    }
+    END {
+      printf "  minutes: %d talking, %d open but quiet, %d muted\n", t, o, muted
+      if (t) {
+        printf "  talking:  median frame %s dBFS (quiet talking minutes, 10th pct: %s); gaps between words (p10) %s\n", med(tp50, t), pct(fp50, f, 0.1), med(tp10, t)
+        printf "            pauses per minute at the current bar: median %s; minutes with none: %d\n", med(tpa, t), nopause
+      }
+      if (o) printf "  open, quiet: loudest p90 %s dBFS\n", oq
+      if (lowlive != "") printf "  quietest live level (lowest p10 that is not digital zero): %s dBFS\n", lowlive
+      print "  voice bar (LIVE_AUDIO_SILENCE_THRESHOLD_DBFS) must sit below the quietest live level;"
+      print "  pause bar (LIVE_AUDIO_PAUSE_DBFS) between the gaps between words and the quiet talking minutes."
+    }'
 
 section "LiveKit / input trouble"
 echo "no organizer audio (stall watchdog): $(count 'No organizer audio for')"

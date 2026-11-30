@@ -83,7 +83,7 @@ export function isDigitalSilence(m: InputLevelMinute): boolean {
  * this is the bar that flags exactly the six minutes Gemini heard speech and wrote nothing
  * (2026-11-29, 10:26-10:31) and no others. Lower bars also catch the half-muted minutes
  * where the board channel opens or closes; the median would miss quiet talking minutes,
- * whose medians run down to -56 while their p90 stays above -40.
+ * whose medians run down to -52 while their p90 stays above -40.
  */
 export const SPEECH_P90_DBFS = -45;
 

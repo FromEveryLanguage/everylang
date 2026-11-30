@@ -135,9 +135,10 @@ const RECONNECT_BACKOFF = { initialMs: 1_000, maxMs: 30_000 };
 
 // Every level below was first set by guess, and every guess sat inside the speech
 // band. They are now set from the once-a-minute input summaries of four services
-// (2026-11-08 to 2026-11-29, 469 minutes, one sound board channel):
+// (2026-11-08 to 2026-11-29, 469 minutes, one sound board channel; minutes where the
+// channel was muted for part of the minute are left out of the speech figures):
 //
-//   speech, median frame of a talking minute      -42 dBFS (quietest minutes: -56)
+//   speech, median frame of a talking minute      -42 dBFS (quiet minutes, 5th pct: -52)
 //   gaps between words (p10 of a talking minute)  -73      (range -86 to -52)
 //   channel open, nobody talking                  -80 to -86
 //   channel muted on the board                    digital zero (-Infinity)
@@ -145,7 +146,8 @@ const RECONNECT_BACKOFF = { initialMs: 1_000, maxMs: 30_000 };
 // The guesses were a -30 voice bar, a -50 dead-air floor and a -40 pause bar: gating
 // would have suspended Gemini mid-sentence, the reconnect backlog could drop the
 // quietest speakers' words, and "pauses" fired inside words. Recheck against the
-// level summary (now also charted on /status) if the source changes.
+// level summary (now also charted on /status) if the source changes; the procedure is
+// docs/LIVE_AUDIO_CALIBRATION.md.
 //
 // The *voice* bar (per-bridge, `silenceThresholdDbfs`, env
 // LIVE_AUDIO_SILENCE_THRESHOLD_DBFS) drives the suspend clock and the resume trigger:
@@ -164,7 +166,7 @@ const RECONNECT_BACKOFF = { initialMs: 1_000, maxMs: 30_000 };
 // a quiet room and resume on a cough, and one inside speech loses words.
 //
 // SILENCE_FLOOR_DBFS (the *dead-air* floor) is the only thing the reconnect backlog's
-// gap-collapse may drop. It sits under the quietest speech (-56) and the typical gap
+// gap-collapse may drop. It sits under quiet speech (-52) and the typical gap
 // between words (-73), at the top of open-room tone, so the collapse removes empty
 // room and never a quiet word. It belongs to the reconnect buffer, not to gating, so
 // it stays fixed however the voice bar is set.
@@ -206,7 +208,7 @@ const MAX_GAP_SILENCE_FRAMES = Math.round(300 / INPUT_FRAME_MS);
 // Session swaps wait for one (below). It has to find a gap between words without
 // firing inside one: a false pause swaps mid-word, which costs that word; a missed one
 // only means the swap waits for its deadline, which is what every swap did before.
-// So the default errs low. -60 sits between the quietest speech (-56) and the usual
+// So the default errs low. -60 sits between quiet speech (-52) and the usual
 // gap between words (-73) — see the measurements above. The first default, -40, was at
 // the median of speech: 57% of a talking minute's frames counted as quiet.
 //

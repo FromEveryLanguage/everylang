@@ -107,3 +107,11 @@ describe('InputLevelChart', () => {
     expect(screen.getByText(/voice bar \(-50\)/)).toBeInTheDocument();
   });
 });
+
+describe('InputLevelChart guidance', () => {
+  it('explains the chart and points at the calibration procedure', () => {
+    render(<InputLevelChart minutes={[talking]} transcriptSpans={[]} now={T0} />);
+    expect(screen.getByText('How to read this')).toBeInTheDocument();
+    expect(screen.getByText('docs/LIVE_AUDIO_CALIBRATION.md')).toBeInTheDocument();
+  });
+});

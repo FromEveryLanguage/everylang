@@ -104,7 +104,7 @@ describe("parseSilenceThresholdDbfs", () => {
 // SILENCE_THRESHOLD_DBFS in the bridge). Each bar has to sit in the right gap between
 // them; these pin the ordering so a later retune can't put one back inside speech.
 const MEASURED = {
-  quietestSpeech: -56, // lowest median frame of a talking minute
+  quietSpeech: -52, // median frame of a quiet talking minute (5th percentile)
   wordGap: -73, // typical p10 of a talking minute
   openRoomFloor: -86, // lowest live p10, channel open
 };
@@ -114,15 +114,15 @@ describe("silence thresholds", () => {
     expect(SILENCE_THRESHOLD_DBFS).toBeLessThan(MEASURED.openRoomFloor);
   });
 
-  it("puts the pause bar between the quietest speech and the gap between words", () => {
-    expect(PAUSE_DBFS).toBeLessThan(MEASURED.quietestSpeech);
+  it("puts the pause bar between quiet speech and the gap between words", () => {
+    expect(PAUSE_DBFS).toBeLessThan(MEASURED.quietSpeech);
     expect(PAUSE_DBFS).toBeGreaterThan(MEASURED.wordGap);
   });
 
   it("never lets the gap-collapse drop a frame of speech", () => {
-    // The collapse drops only frames below the floor; the quietest speech is far above it.
-    expect(SILENCE_FLOOR_DBFS).toBeLessThan(MEASURED.quietestSpeech);
-    expect(frameRmsDbfs(atDbfs(MEASURED.quietestSpeech))).toBeGreaterThan(SILENCE_FLOOR_DBFS);
+    // The collapse drops only frames below the floor; quiet speech is far above it.
+    expect(SILENCE_FLOOR_DBFS).toBeLessThan(MEASURED.quietSpeech);
+    expect(frameRmsDbfs(atDbfs(MEASURED.quietSpeech))).toBeGreaterThan(SILENCE_FLOOR_DBFS);
   });
 
   it("does collapse open-room dead air", () => {

@@ -129,7 +129,7 @@ Non-English speaker (only when the service isn't in English):
       and while you talk its strip cell is green. Mute the channel on the board for a full
       minute: that minute reads as muted. While talking, the bands should sit well above the
       dashed pause bar with their bottoms (the gaps between words) reaching under it; if they
-      don't, set `LIVE_AUDIO_PAUSE_DBFS` for this board.
+      don't, recalibrate ([LIVE_AUDIO_CALIBRATION.md](LIVE_AUDIO_CALIBRATION.md)).
 
 Cost path (only when `LIVE_AUDIO_SILENCE_THRESHOLD_DBFS` names a level — off by default; the
 startup log line reports which):
