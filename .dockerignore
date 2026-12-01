@@ -1,37 +1,28 @@
-# Include any files or directories that you don't want to be copied to your
-# container here (e.g., local build artifacts, temporary files, etc.).
+# An allowlist: nothing goes into the image unless it is named below.
 #
-# For more help, visit the .dockerignore file reference guide at
-# https://docs.docker.com/go/build-context-dockerignore/
+# This used to be a denylist, and the repo root collects untracked operator files: session
+# dumps (doc-YYYY-MM-DD/), app logs, Y-Sweet data archives, .env backups. Every one of them
+# went into the image until someone thought to add a line for it. Starting from `*` means a
+# new stray file stays out by default, and a file the build really needs and isn't listed
+# fails the build loudly instead.
+#
+# What has to be here: whatever `npm run build` (`tsc -b && vite build`) and `node server.ts`
+# read. `tsc -b` checks the root *.ts files and the tests (see the `include` lists in the
+# tsconfig*.json files), so those come in too. When you add a top-level directory the server
+# or the build needs, add it here.
+*
 
-**/.classpath
-**/.dockerignore
-**/.env
-**/.git
-**/.gitignore
-**/.project
-**/.settings
-**/.toolstarget
-**/.vs
-**/.vscode
-**/.next
-**/.cache
-**/*.*proj.user
-**/*.dbmdl
-**/*.jfm
-**/charts
-**/docker-compose*
-**/compose.y*ml
-**/Dockerfile*
+!package.json
+!package-lock.json
+!tsconfig*.json
+!vite.config.ts
+!index.html
+!*.ts
+!src/
+!public/
+!live-audio/
+
+# Re-excluded inside the directories let in above.
 **/node_modules
-**/npm-debug.log
-**/obj
-**/secrets.dev.yaml
-**/values.dev.yaml
-**/build
-**/dist
-LICENSE
-README.md
-audio-cache
-audio_cache
-fly.*.toml
+**/.env*
+**/*~
