@@ -91,8 +91,10 @@ grep -E 'Input level, last minute' "$log" | sed -E 's/^([0-9T:-]{16})[^ ]* .*las
 # about: muted (digital zero throughout), talking (loud frames at /status's speech bar,
 # -45), and an open channel with nobody talking. Averaging them together hides all three.
 # The percentiles leave muted frames out, so a minute the channel opened or closed in
-# reads as the speech in it.
-grep -oE 'p10=-?[0-9]+ p50=-?[0-9]+ p90=-?[0-9]+ dBFS; below pause bar [0-9]+%, [0-9]+ pauses; muted [0-9]+%' "$log" |
+# reads as the speech in it. Lines logged before that (no "muted N%", e.g. the 2026-11
+# baseline in docs/LIVE_AUDIO_CALIBRATION.md) still count, but their percentiles mix muted
+# frames in at -100.
+grep -oE 'p10=-?[0-9]+ p50=-?[0-9]+ p90=-?[0-9]+ dBFS; below pause bar [0-9]+%, [0-9]+ pauses(; muted [0-9]+%)?' "$log" |
   awk '
     function pct(a, n, q,   i, j, t) {  # insertion sort; a few hundred values at most
       for (i = 2; i <= n; i++) { t = a[i]; for (j = i - 1; j >= 1 && a[j] > t; j--) a[j+1] = a[j]; a[j+1] = t }
@@ -103,6 +105,7 @@ grep -oE 'p10=-?[0-9]+ p50=-?[0-9]+ p90=-?[0-9]+ dBFS; below pause bar [0-9]+%, 
       match($0, /p50=-?[0-9]+/); p50 = substr($0, RSTART + 4, RLENGTH - 4) + 0
       match($0, /p90=-?[0-9]+/); p90 = substr($0, RSTART + 4, RLENGTH - 4) + 0
       match($0, /[0-9]+ pauses/); pauses = substr($0, RSTART, RLENGTH) + 0
+      if (!match($0, /muted [0-9]+%/)) old++
       if (p90 <= -100) { muted++; next }
       if (p10 > -100 && (lowlive == "" || p10 < lowlive)) lowlive = p10
       if (p90 >= -45) {
@@ -112,6 +115,7 @@ grep -oE 'p10=-?[0-9]+ p50=-?[0-9]+ p90=-?[0-9]+ dBFS; below pause bar [0-9]+%, 
     }
     END {
       printf "  minutes: %d talking, %d open but quiet, %d muted\n", t, o, muted
+      if (old) printf "  (%d in the older format, whose percentiles count muted frames at -100)\n", old
       if (t) {
         printf "  talking:  median frame %s dBFS (quiet talking minutes, 10th pct: %s); gaps between words (p10) %s\n", med(tp50, t), pct(tp50, t, 0.1), med(tp10, t)
         printf "            pauses per minute at the current bar: median %s; minutes with none: %d\n", med(tpa, t), nopause
