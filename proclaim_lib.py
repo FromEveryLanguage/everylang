@@ -131,85 +131,94 @@ def split_into_slides(text: str) -> List[str]:
     ]
 
 
-def split_into_song_sections(text: str) -> Dict[str, List[str]]:
-    """
-    Split the song text into labeled sections.
-    A blank line followed by a section type marks a section:
-    Verse, Chorus, Pre-chorus, Bridge, Tag, Title, Interlude
-    """
-    sections: Dict[str, List[str]] = {}
-    current_section_label = None
-    section_types = {'verse', 'chorus', 'pre-chorus', 'bridge', 'tag', 'title', 'interlude', 'vamp', 'ending', 'intro', 'outro', 'breakdown', 'instrumental', 'refrain', 'misc'}
-    lines = [line.strip() for line in text.splitlines()]
+# Song section labels appear in two places that must agree: as headers in the lyrics
+# ("Verse 1", "Chorus", "{PC1}") and as tokens in CustomOrderSequence ("1, C, 2, C, E").
+# Both are reduced to one key by `section_key`, so a spelling is either understood on
+# both sides or on neither; there is no second table of names to keep in step.
 
-    for line_orig in lines:
-        line = line_orig.lower()
-        if any(line.startswith(st) for st in section_types):
-            if not any(char.isdigit() for char in line):
-                line += ' 1'
-            current_section_label = line
-        elif line.startswith('{') and line.endswith('}'):
-            current_section_label = line[1:-1].strip()
+# Header words that start a section in the lyrics. Matched as a prefix of a line that
+# follows a blank line, so only whole words belong here: a one-letter abbreviation would
+# turn any lyric line starting with that letter into a header.
+SECTION_HEADER_NAMES = (
+    'verse', 'chorus', 'pre-chorus', 'prechorus', 'pre chorus', 'bridge', 'tag', 'title',
+    'interlude', 'vamp', 'ending', 'intro', 'outro', 'breakdown', 'instrumental',
+    'refrain', 'misc',
+)
+
+# Other spellings of a section name -> the name a key is built from. Applied to both
+# headers and order tokens. The empty name is a bare number in the order ("1, C, 2").
+SECTION_NAME_ALIASES = {
+    '': 'verse',
+    'v': 'verse',
+    'c': 'chorus',
+    'p': 'pre-chorus',
+    'pc': 'pre-chorus',
+    'prechorus': 'pre-chorus',
+    'pre chorus': 'pre-chorus',
+    'b': 'bridge',
+    't': 'tag',
+    'e': 'ending',
+    'i': 'interlude',
+}
+
+
+def section_key(label: str) -> str:
+    """Reduce a section header or an order token to the key its section is stored under.
+
+    Case, spacing (including non-breaking spaces) and a trailing colon are ignored, an
+    abbreviation is expanded, and a missing number means 1: "C", "Chorus", "chorus 1"
+    and "{C1}" all give "chorus 1".
+    """
+    text = ' '.join(label.strip().strip('{}').replace(':', ' ').lower().split())
+    name, number = text, '1'
+    digits = len(text) - len(text.rstrip('0123456789'))
+    if digits:
+        name, number = text[:-digits].strip(), str(int(text[-digits:]))
+    return f"{SECTION_NAME_ALIASES.get(name, name)} {number}"
+
+
+def split_into_song_sections(text: str) -> Dict[Optional[str], List[str]]:
+    """
+    Split the song text into labeled sections, keyed by `section_key`.
+    A header is a line starting with one of SECTION_HEADER_NAMES, or a {braced} label.
+    Lines before the first header are filed under None.
+    """
+    sections: Dict[Optional[str], List[str]] = {}
+    current_section_key = None
+    for line in (line.strip() for line in text.splitlines()):
+        lower = line.lower()
+        if lower.startswith(SECTION_HEADER_NAMES) or (line.startswith('{') and line.endswith('}')):
+            current_section_key = section_key(line)
         else:
-            sections.setdefault(current_section_label, []).append(line_orig)
+            sections.setdefault(current_section_key, []).append(line)
 
     return {
-        label: split_into_slides('\n'.join(lines))
-        for label, lines in sections.items()
+        key: split_into_slides('\n'.join(lines))
+        for key, lines in sections.items()
     }
 
 
-def get_slides_in_order(slide_sections: Dict[str, List[str]], order_str: str) -> List[str]:
+def get_slides_in_order(slide_sections: Dict[Optional[str], List[str]], order_str: str) -> List[str]:
     """Decode the CustomOrderSequence string into the slides in order."""
-    slides = []
-
     if order_str.strip() == '':
-        for section in slide_sections.values():
-            slides.extend(section)
-        return slides
+        return [slide for section in slide_sections.values() for slide in section]
 
+    slides: List[str] = []
     for token in order_str.split(','):
         token = token.strip()
-
-        trailing_number = ''
-        while token and token[-1].isdigit():
-            trailing_number = token[-1] + trailing_number
-            token = token[:-1]
-        token = token.strip()
-        lower_token = token.lower()
-
         if token == '':
-            assert trailing_number
-            label = f"Verse {trailing_number}"
-        elif lower_token in ('v', 'verse'):
-            label = f"Verse {trailing_number or '1'}"
-        elif lower_token in ('c', 'chorus'):
-            label = f"Chorus {trailing_number or '1'}"
-        elif lower_token in ('p', 'pre-chorus'):
-            label = f"Pre-chorus {trailing_number or '1'}"
-        elif lower_token == 'b':
-            possible_label = f"Bridge {trailing_number or '1'}"
-            if possible_label.lower() in slide_sections:
-                label = possible_label
-            else:
-                label = "Blank"
-        elif lower_token == 'bridge':
-            label = f"Bridge {trailing_number or '1'}"
-        elif lower_token in ('t', 'tag'):
-            label = f"Tag {trailing_number or '1'}"
-        elif lower_token == 'i':
-            label = f"Interlude {trailing_number or '1'}"
-        elif lower_token == 'ending':
-            label = f"Ending {trailing_number or '1'}"
-        else:
-            label = token
-
-        if label == 'Blank':
+            continue  # a stray or trailing comma
+        if token.lower() == 'blank':
             slides.append('')
-        elif label.lower() in slide_sections:
-            slides.extend(slide_sections[label.lower()])
+            continue
+        key = section_key(token)
+        if key in slide_sections:
+            slides.extend(slide_sections[key])
+        elif token.rstrip('0123456789').strip().lower() == 'b':
+            # B is Bridge when the song has one; otherwise it's a blank slide.
+            slides.append('')
         else:
-            logger.warning(f"Label '{label}' ({token}) not found in slide sections.")
+            logger.warning(f"Label '{key}' ({token}) not found in slide sections.")
 
     return slides
 
