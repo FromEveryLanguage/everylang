@@ -169,6 +169,8 @@ export interface AppStrings {
   save: string;
   saving: string;
   statusSaved: string;
+  /** A library entry that is a machine draft nobody has approved yet. */
+  statusSavedDraft: string;
   statusUnsaved: string;
   reviewSourceHeader: string;
   noSlidesToReview: string;
@@ -339,6 +341,7 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     save: 'Save',
     saving: 'Saving…',
     statusSaved: 'Saved',
+    statusSavedDraft: 'Saved machine draft — not reviewed',
     statusUnsaved: 'Unsaved',
     reviewSourceHeader: 'Source',
     noSlidesToReview: 'Select a service item, or load the on-air item, to review its slides.',
@@ -503,6 +506,7 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     save: 'Enregistrer',
     saving: 'Enregistrement…',
     statusSaved: 'Enregistré',
+    statusSavedDraft: 'Brouillon automatique enregistré — non relu',
     statusUnsaved: 'Non enregistré',
     reviewSourceHeader: 'Source',
     noSlidesToReview: 'Choisissez un élément du service, ou chargez l’élément à l’antenne, pour réviser ses diapositives.',
@@ -667,6 +671,7 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     save: 'Guardar',
     saving: 'Guardando\u2026',
     statusSaved: 'Guardado',
+    statusSavedDraft: 'Borrador automático guardado — sin revisar',
     statusUnsaved: 'Sin guardar',
     reviewSourceHeader: 'Fuente',
     noSlidesToReview: 'Seleccione un elemento del servicio, o cargue el elemento al aire, para revisar sus diapositivas.',
@@ -831,6 +836,7 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     save: 'Anrejistre',
     saving: 'Ap anrejistre…',
     statusSaved: 'Anrejistre',
+    statusSavedDraft: 'Bouyon machin anrejistre — pa revize',
     statusUnsaved: 'Pa anrejistre',
     reviewSourceHeader: 'Sous',
     noSlidesToReview: 'Chwazi yon eleman nan sèvis la, oswa chaje eleman k ap pase a, pou revize diapozitiv li yo.',

@@ -17,7 +17,7 @@ describe('SlideReview', () => {
         {...baseProps}
         slides={[]}
         drafts={{ French: [] }}
-        savedTexts={{ French: [] }}
+        saved={{ French: [] }}
         onDraftChange={vi.fn()}
         onSaveCell={vi.fn()}
       />,
@@ -30,7 +30,7 @@ describe('SlideReview', () => {
       <SlideReview
         {...baseProps}
         drafts={{ French: ['Louez le Seigneur', ''] }}
-        savedTexts={{ French: [null, null] }}
+        saved={{ French: [null, null] }}
         onDraftChange={vi.fn()}
         onSaveCell={vi.fn()}
       />,
@@ -45,7 +45,7 @@ describe('SlideReview', () => {
       <SlideReview
         {...baseProps}
         drafts={{ French: ['', ''] }}
-        savedTexts={{ French: [null, null] }}
+        saved={{ French: [null, null] }}
         onDraftChange={onDraftChange}
         onSaveCell={vi.fn()}
       />,
@@ -60,7 +60,7 @@ describe('SlideReview', () => {
       <SlideReview
         {...baseProps}
         drafts={{ French: ['Louez le Seigneur', ''] }}
-        savedTexts={{ French: [null, null] }}
+        saved={{ French: [null, null] }}
         onDraftChange={vi.fn()}
         onSaveCell={onSaveCell}
       />,
@@ -77,7 +77,7 @@ describe('SlideReview', () => {
       <SlideReview
         {...baseProps}
         drafts={{ French: ['Louez le Seigneur', ''] }}
-        savedTexts={{ French: ['Louez le Seigneur', null] }}
+        saved={{ French: [{ text: 'Louez le Seigneur', provenance: 'human' }, null] }}
         onDraftChange={vi.fn()}
         onSaveCell={vi.fn()}
       />,
@@ -86,12 +86,31 @@ describe('SlideReview', () => {
     expect(screen.getAllByRole('button', { name: 'Save' })[0]).toBeDisabled();
   });
 
+  it('marks a saved machine draft as unreviewed and keeps Save enabled to approve it', () => {
+    const onSaveCell = vi.fn();
+    render(
+      <SlideReview
+        {...baseProps}
+        drafts={{ French: ['Louez le Seigneur', ''] }}
+        saved={{ French: [{ text: 'Louez le Seigneur', provenance: 'llm' }, null] }}
+        onDraftChange={vi.fn()}
+        onSaveCell={onSaveCell}
+      />,
+    );
+    expect(screen.queryByText(/✓ Saved/)).not.toBeInTheDocument();
+    expect(screen.getByText(/machine draft — not reviewed/)).toBeInTheDocument();
+    const save = screen.getAllByRole('button', { name: 'Save' })[0];
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+    expect(onSaveCell).toHaveBeenCalledWith('French', 0);
+  });
+
   it("shows the model's note on its cell only", () => {
     render(
       <SlideReview
         {...baseProps}
         drafts={{ French: ['Louez le Seigneur', 'À jamais'] }}
-        savedTexts={{ French: [null, null] }}
+        saved={{ French: [null, null] }}
         notes={{ French: [null, '"Forever" could also be "pour toujours"'] }}
         onDraftChange={vi.fn()}
         onSaveCell={vi.fn()}
@@ -107,7 +126,7 @@ describe('SlideReview', () => {
         {...baseProps}
         editable={false}
         drafts={{ French: ['Louez le Seigneur', ''] }}
-        savedTexts={{ French: [null, null] }}
+        saved={{ French: [null, null] }}
         onDraftChange={vi.fn()}
         onSaveCell={vi.fn()}
       />,
