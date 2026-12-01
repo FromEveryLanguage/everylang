@@ -249,7 +249,8 @@ const BIBLE_LOOKUP_TOOL: FunctionDeclaration = {
         'whenever a slide is or quotes Scripture — an explicit Bible reading, a quoted verse, ' +
         'or an adaptation such as "based on Psalm 23" — so you can base the translation on the ' +
         'published text rather than translating from scratch. Returns the passage in each ' +
-        'available target language.',
+        'available target language. When an item needs several passages, request all of them ' +
+        'in the same turn (several calls at once) rather than one per turn.',
     parameters: {
         type: Type.OBJECT,
         properties: {
@@ -543,10 +544,13 @@ export type SlideAgentRunResult = {
  *
  * The model has three tools: `lookup_bible_passage` (grounds Scripture slides in the
  * published text), `set_translations` (records whole slides) and `revise_translation` (a
- * `str_replace`-style targeted edit to one recorded slide). All run in one loop — and,
- * unlike the old two-call design, `set_translations` is NOT a hard stop: it is executed like
- * any tool and the model is allowed to end its turn naturally (a turn with no function
- * calls), so it can add a closing note or ask a clarifying question instead of translating.
+ * `str_replace`-style targeted edit to one recorded slide). All run in one loop, and by
+ * default `set_translations` is NOT a hard stop: it is executed like any tool and the model
+ * ends its turn naturally (a turn with no function calls), so a reviewer's follow-up can be
+ * answered in words. `endAfterSetTranslations` makes it one for a first draft: that closing
+ * turn resends the whole history, including every earlier round's thinking (carried in the
+ * thought signatures and billed as input), only to say "done" — about a third of
+ * translate-ahead's calls. Questions for the reviewer ride `set_translations` as notes.
  *
  * Translations accumulate in a working copy across the run, so a draft followed by a
  * targeted fix reports the final text once. `messages` is mutated in place and returned;
@@ -570,9 +574,15 @@ export const runSlideTranslationAgent = async (
         onToolCall?: (call: BibleToolCall) => void;
         /** PostHog trace/distinct-id tags so every round groups under one conversation. */
         observability?: AgentObservability;
+        /**
+         * Stop once a turn has recorded translations with `set_translations`, rather than
+         * giving the model another round to end its turn. The tool results are still appended,
+         * so the history stays well-formed for a later follow-up.
+         */
+        endAfterSetTranslations?: boolean;
     },
 ): Promise<SlideAgentRunResult> => {
-    const { sourceSlides, messages, bibleLanguages, currentTranslations, onToolCall, observability } = params;
+    const { sourceSlides, messages, bibleLanguages, currentTranslations, onToolCall, observability, endAfterSetTranslations } = params;
     const model = params.model ?? provider.defaultModel;
 
     const functionDeclarations: FunctionDeclaration[] = [SET_TRANSLATIONS_TOOL, REVISE_TRANSLATION_TOOL];
@@ -602,6 +612,11 @@ export const runSlideTranslationAgent = async (
                 toolConfig: {
                     functionCallingConfig: { mode: FunctionCallingConfigMode.AUTO },
                 },
+                // Thought summaries land in the stored conversation (as `thought` parts, which
+                // the review panel hides), so we can see why a run looked something up or
+                // thought for a long time. A few KB per round, small next to the thought
+                // signatures already stored there.
+                thinkingConfig: { includeThoughts: true },
             },
             contents: messages,
             ...posthogTags(observability),
@@ -669,6 +684,7 @@ export const runSlideTranslationAgent = async (
             }
         }
         messages.push({ role: 'user', parts: responseParts });
+        if (endAfterSetTranslations && calls.some((call) => call.name === SET_TRANSLATIONS_TOOL.name)) break;
     }
 
     return {
@@ -737,9 +753,10 @@ ${existingTranslation}
         ? `
 Canonical Scripture is available through lookup_bible_passage for: ${bibleLanguages.join(', ')}.
 Look up every reference you recognize — the passage named in the item title above, and any
-inline references — before recording the final translations, and base those slides on the
-published wording, adapting only where the slide itself does (responsive readings, pronoun
-changes, partial quotes). DO NOT attempt to modernize, simplify, clarify, or otherwise
+inline references — before recording the final translations. Make all of those lookups
+together in your first turn, as parallel calls, not one per turn: each extra turn resends
+the whole conversation. Then base those slides on the published wording, adapting only
+where the slide itself does (responsive readings, pronoun changes, partial quotes). DO NOT attempt to modernize, simplify, clarify, or otherwise
 rewrite canonical Scripture texts; the text is authoritative and must be quoted accurately.
 
 Be reticent in adaptations: prefer direct quotes of the published text, and only adapt
@@ -747,7 +764,7 @@ when it is very clear that the slide itself has deliberately made an adaptation.
 If in doubt, insert it literally first, then ask the reviewer if they want it adapted.
 
 There will likely be interpretative decisions to make when translating. Make a
-conservative first pass and ask follow-up questions.
+conservative first pass and raise your questions as notes on the slides concerned.
 `
         : '';
 
@@ -760,11 +777,12 @@ for the passage on these slides.
         : '';
 
     const toolInstruction = `
-Record this first pass with set_translations, covering every id listed for each language.
-Do not reply with the translations as plain text — they reach the reviewer only through the
-tool. Later rounds are different: change only what the reviewer raises. If something
-genuinely needs their attention, write a short message or attach a per-segment "note" — but
-keep quiet when there is nothing useful to say.
+Record this first pass with set_translations, covering every id listed for each language,
+in a single call. That call ends the first pass: there is no turn after it, so anything the
+reviewer should know goes in a per-segment "note" on that call — and keep quiet when there is
+nothing useful to say. Do not reply with the translations as plain text; they reach the
+reviewer only through the tool. Later rounds are different: change only what the reviewer
+raises, and you may reply in words.
 `;
 
     return `
@@ -897,6 +915,7 @@ export const draftItemTranslations = async (
         bibleLanguages,
         onToolCall,
         observability,
+        endAfterSetTranslations: true,
     });
     onConversation?.(result.messages);
     onUsage?.(result.usage);
