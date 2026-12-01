@@ -11,11 +11,10 @@ one service.
 | `LIVE_AUDIO_PAUSE_DBFS` (pause bar) | Where a Gemini session swap (every ~10 min) is placed: at the first run of `PAUSE_FRAMES` below it | "Pauses" inside words; the swap costs that word | No pauses found; swaps wait for their deadline and land wherever |
 | `SILENCE_FLOOR_DBFS` (code constant) | What may be dropped from audio buffered across a reconnect | Quiet words dropped | More catch-up delay after a reconnect |
 
-The defaults and the measurements behind them are in the comment above
-`SILENCE_THRESHOLD_DBFS` in [live-audio/translation-bridge.ts](../live-audio/translation-bridge.ts).
-They come from one sound board. **Every one of the first guesses sat inside the speech band**
-(a voice bar that would have suspended mid-sentence, a pause bar at the median of speech).
-That's why this page exists: don't set these from intuition about what "quiet" is.
+Where each bar has to sit is in the comment above `SILENCE_THRESHOLD_DBFS` in
+[live-audio/translation-bridge.ts](../live-audio/translation-bridge.ts). The defaults come
+from one sound board ([below](#where-the-defaults-came-from-2026-11)). Don't set them from
+intuition about what "quiet" is: every first guess landed inside speech.
 
 ## The first service
 
@@ -39,7 +38,7 @@ That's why this page exists: don't set these from intuition about what "quiet" i
   are fine, since a swap can wait a while for one (`MAX_STANDBY_MS`); many mean the bar is too low for this
   room. If those two numbers are within a few dB of each other, the channel is too noisy to
   find pauses in: leave the default and expect swaps to land on their deadline.
-- **Gain:** if talking minutes have a median far below the numbers in the bridge comment,
+- **Gain:** if talking minutes have a median far below the numbers [below](#where-the-defaults-came-from-2026-11),
   the send to this channel is low. Low levels squeeze speech, gaps and room tone together
   and make every bar harder to place. Raising the send fixes it at the source.
 
@@ -56,12 +55,45 @@ On `/status`, one column per minute:
 - **Grey stub at the bottom:** the channel was muted. The amber **voice bar**, when gating is
   on, should be below every band and above only those stubs.
 - **Strip underneath:** green where the transcript moved; **red where there was speech but no
-  transcript**. Red with healthy bands means Gemini heard the audio and produced nothing (on
-  2026-11-29 a session did this for six minutes until its next swap). Red is not a level
-  problem; nothing here fixes it automatically.
+  transcript**. Red with healthy bands means Gemini heard the audio and produced nothing.
+  Red is not a level problem; nothing here fixes it automatically.
+
+Each minute's percentiles are of the frames that weren't muted, so a minute in which the
+channel opened or closed shows the speech in it, not a band stretched down to silence. The
+share of muted frames is logged with it (`muted N%`).
 
 ## When to redo this
 
 A new board or channel, a changed gain structure, or a new kind of source (the macOS audio
 feeder, a browser microphone with noise suppression). The chart on `/status` is the quickest
 check: if the bands stop straddling the pause bar, recalibrate.
+
+## Where the defaults came from (2026-11)
+
+The once-a-minute input summaries of four services on one sound board channel, 2026-11-08
+to 2026-11-29 (469 minutes), scored against the transcripts in each session's doc:
+
+| Level | dBFS |
+|---|---|
+| Speech (median frame of a talking minute) | −42; quiet talking minutes −52 at the 5th percentile |
+| Gaps between words (p10 of a talking minute) | −73 (range −86 to −52) |
+| Channel open, nobody talking | −80 to −86 |
+| Channel muted on the board | digital zero |
+
+These summaries predate setting muted frames apart, so a minute where the channel opened or
+closed mixed both. The speech figures left out minutes with at least 10% muted frames; the
+others kept them.
+
+What the first guesses were, and why they were replaced:
+
+| Bar | Guess | Set to | What the guess would have done |
+|---|---|---|---|
+| Voice bar | −30 | −90 | Suspended Gemini mid-sentence. (It never ran: the deploy script exported a variable nothing read, so production had gating off.) |
+| Pause bar | −40 | −60 | 57% of a talking minute's frames read as quiet, so "pauses" fired inside words. |
+| Dead-air floor | −50 | −75 | Could drop the quietest speakers' words from the reconnect backlog. |
+
+The speech bar on `/status` (`SPEECH_P90_DBFS` in
+[src/liveAudioLevels.ts](../src/liveAudioLevels.ts), −45 on the loudest 10% of frames) was
+checked against the same data: it flags exactly the six minutes on 2026-11-29 (10:26–10:31)
+in which a Gemini session heard speech and transcribed nothing until its next swap, and no
+others.

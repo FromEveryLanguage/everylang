@@ -17,6 +17,7 @@ import {
   type AudioParticipantLike,
   type AudioPublicationLike,
 } from "./translation-bridge.ts";
+import { DIGITAL_SILENCE_DBFS, isDigitalSilence } from "../src/liveAudioLevels.ts";
 
 // Build a PCM16 frame of a constant-amplitude tone (square wave), so its RMS equals
 // the amplitude and the expected dBFS is 20*log10(amp/32768) exactly.
@@ -100,9 +101,9 @@ describe("parseSilenceThresholdDbfs", () => {
   });
 });
 
-// The levels, measured on four services (2026-11, see the comment above
-// SILENCE_THRESHOLD_DBFS in the bridge). Each bar has to sit in the right gap between
-// them; these pin the ordering so a later retune can't put one back inside speech.
+// The levels the defaults were set from (docs/LIVE_AUDIO_CALIBRATION.md, "Where the
+// defaults came from"). Each bar has to sit in the right gap between them; these pin
+// the ordering so a later retune can't put one back inside speech.
 const MEASURED = {
   quietSpeech: -52, // median frame of a quiet talking minute (5th percentile)
   wordGap: -73, // typical p10 of a talking minute
@@ -398,9 +399,35 @@ describe("summarizeLevels", () => {
     expect(s.pauses).toBe(0);
   });
 
-  it("reports percentiles in whole dBFS, and zeros for an empty window", () => {
+  it("reports percentiles in whole dBFS", () => {
     const s = summarizeLevels(Array.from({ length: 10 }, (_, i) => -10 * (i + 1) - 0.4));
     expect([s.p10, s.p50, s.p90]).toEqual([-90, -50, -10]);
-    expect(summarizeLevels([])).toEqual({ frames: 0, p10: 0, p50: 0, p90: 0, belowPausePct: 0, pauses: 0 });
+    expect(s.mutedPct).toBe(0);
+  });
+
+  it("keeps muted frames out of the percentiles, so a half-muted minute reads as its speech", () => {
+    const speech = Array.from({ length: 300 }, (_, i) => -30 - (i % 30)); // -30..-59
+    const halfMuted = [...Array<number>(300).fill(-Infinity), ...speech];
+    const s = summarizeLevels(halfMuted);
+    const t = summarizeLevels(speech);
+    expect([s.p10, s.p50, s.p90, s.belowPausePct]).toEqual([t.p10, t.p50, t.p90, t.belowPausePct]);
+    expect(s.frames).toBe(600); // the window is still the whole minute
+    expect(s.mutedPct).toBe(50);
+  });
+
+  it("still counts a muted stretch as a pause, since a swap can land there", () => {
+    expect(summarizeLevels([loud, -Infinity, -Infinity, -Infinity, loud]).pauses).toBe(1);
+  });
+
+  it("reads a fully muted minute as digital silence, not as numbers from nowhere", () => {
+    const s = summarizeLevels(Array<number>(600).fill(-Infinity));
+    expect(s).toMatchObject({ frames: 600, mutedPct: 100, belowPausePct: 0 });
+    expect([s.p10, s.p50, s.p90]).toEqual([DIGITAL_SILENCE_DBFS, DIGITAL_SILENCE_DBFS, DIGITAL_SILENCE_DBFS]);
+    expect(isDigitalSilence({ ...s, at: 0, pauseDbfs: PAUSE_DBFS, voiceDbfs: null })).toBe(true);
+  });
+
+  it("floors a live frame quieter than any bar at the digital-silence level", () => {
+    expect(summarizeLevels([-130]).p10).toBe(DIGITAL_SILENCE_DBFS);
+    expect(summarizeLevels([-130]).mutedPct).toBe(0);
   });
 });
