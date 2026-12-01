@@ -114,7 +114,7 @@ public struct Schedule: Codable, Equatable, Sendable {
 
 /// User-editable settings for the feeder. Persisted as JSON.
 public struct FeederConfig: Codable, Equatable, Sendable {
-    /// Base URL of the live-notes server that issues LiveKit tokens, e.g. `https://notelate.com`.
+    /// Base URL of the live-notes server that issues LiveKit tokens, e.g. `https://ncf.fromeverylanguage.com`.
     public var serverURL: String
     /// Optional explicit Y-Sweet/LiveKit doc id, the equivalent of a browser's `?doc=`.
     /// When nil (or blank), the doc is *asked for* — `SessionClient`, `/api/session/current`.
@@ -138,7 +138,7 @@ public struct FeederConfig: Codable, Equatable, Sendable {
     /// afternoon override.
     public var schedule: Schedule
 
-    public init(serverURL: String = "https://notelate.com",
+    public init(serverURL: String = "https://ncf.fromeverylanguage.com",
                 docIDOverride: String? = nil,
                 writeKey: String? = nil,
                 deviceUID: String? = nil,
