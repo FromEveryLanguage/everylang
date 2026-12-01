@@ -71,6 +71,8 @@ derived data) drives the testing/replay strategy.
   `proclaim-stable` release branch and then starts the service regardless of how the update
   went, so the machine degrades to "runs last version", never "doesn't run". The running SHA
   rides each snapshot and the server files it in the `status` map (`proclaimService`).
+  On Windows the same job is a logon Task Scheduler task running `proclaim_service_launch.ps1`
+  ([PROCLAIM_SERVICE_WINDOWS.md](PROCLAIM_SERVICE_WINDOWS.md)).
 - **Y-Sweet**: persistence and fan-out for the per-service Y.Doc (`doc-YYYY-MM-DD`).
 
 ## The Yjs doc is stimulus + response mixed together

@@ -112,6 +112,32 @@ AUTO_UPDATE="1"
 WRITE_KEY=""
 WRITE_KEY_GIVEN="0"
 
+usage() {
+    cat <<EOF
+Install the Proclaim service as a macOS LaunchAgent.
+
+Usage: bash install_proclaim_service.sh [options]
+
+  --server-url=<url>   App server the slides are sent to (default: $SERVER_URL)
+  --write-key=<key>    This machine's write key (docs/WRITE_KEYS.md). Optional;
+                       omit on a reinstall to keep the installed key
+  --branch=<branch>    Release branch to auto-update from (default: $UPDATE_BRANCH)
+  --no-auto-update     Run whatever is checked out; never pull
+  --uninstall          Unload and remove the LaunchAgent
+  --help               Show this help and exit (installs nothing)
+
+See docs/PROCLAIM_SERVICE_SETUP.md.
+EOF
+    exit 0
+}
+
+# Help first, so it never installs anything whatever else is on the line.
+for arg in "$@"; do
+    case "$arg" in
+        --help|-h) usage ;;
+    esac
+done
+
 for arg in "$@"; do
     case "$arg" in
         --uninstall) uninstall ;;
