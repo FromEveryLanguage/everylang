@@ -17,7 +17,8 @@ const MIN = 60_000;
 
 /** A minute summary as the bridge files it. */
 function minute(at: number, p10: number, p50: number, p90: number): InputLevelMinute {
-  return { at, frames: 600, p10, p50, p90, belowPausePct: 50, pauses: 30, pauseDbfs: -40, voiceDbfs: null };
+  const mutedPct = p90 <= -100 ? 100 : 0;
+  return { at, frames: 600, mutedPct, p10, p50, p90, belowPausePct: 50, pauses: 30, pauseDbfs: -40, voiceDbfs: null };
 }
 
 // Readings from the 2026-11-29 service, 10:20-10:28 EST: talking, the board channel
@@ -105,5 +106,13 @@ describe('InputLevelChart', () => {
     expect(screen.queryByText(/voice bar/)).not.toBeInTheDocument();
     rerender(<InputLevelChart minutes={[{ ...talking, voiceDbfs: -50 }]} transcriptSpans={[]} now={T0} />);
     expect(screen.getByText(/voice bar \(-50\)/)).toBeInTheDocument();
+  });
+});
+
+describe('InputLevelChart guidance', () => {
+  it('explains the chart and points at the calibration procedure', () => {
+    render(<InputLevelChart minutes={[talking]} transcriptSpans={[]} now={T0} />);
+    expect(screen.getByText('How to read this')).toBeInTheDocument();
+    expect(screen.getByText('docs/LIVE_AUDIO_CALIBRATION.md')).toBeInTheDocument();
   });
 });

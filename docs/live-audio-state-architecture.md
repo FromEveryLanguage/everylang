@@ -9,7 +9,7 @@ than a plan. The parts that are still open are collected in [What's still open](
 — that list is short and deliberately honest; everything above it is claims about code you
 can go read.
 
-Companion to [live-audio-resilience.md](live-audio-resilience.md), which covers the three
+Companion to [live-audio-journal.md](live-audio-journal.md), which covers the three
 outages on the bridge's *input* side in upstreamable detail. This document zooms out to
 every other layer.
 
@@ -210,7 +210,7 @@ failure each one covers:
   LiveKit *full* reconnect replays `ParticipantConnected` and fires no `TrackPublished`, so
   an event-driven subscriber goes deaf and a presence-driven one does not. Same SDK, same
   options, opposite outcome — the lesson is written up in
-  [live-audio-resilience.md](live-audio-resilience.md#failure-mode-2--the-full-reconnect-2026-07-12).
+  [live-audio-journal.md](live-audio-journal.md#failure-mode-2--the-full-reconnect-2026-07-12).
 - **Bot existence** is re-requested every 10s while the speaker is present and our translator
   is not. This is the client-side mirror of the supervisor, and it is now a *backstop* rather
   than the primary mechanism — the supervisor gets there first in every case we know of. It

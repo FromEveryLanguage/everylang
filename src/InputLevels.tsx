@@ -111,27 +111,6 @@ export function InputLevelChart({ minutes, transcriptSpans, now }: InputLevelCha
             </text>
           </g>
         ))}
-        <line
-          x1={LEFT}
-          x2={W}
-          y1={y(latest.pauseDbfs)}
-          y2={y(latest.pauseDbfs)}
-          className="stroke-gray-500 dark:stroke-gray-400"
-          strokeDasharray="4 3"
-          strokeWidth={1}
-        />
-        {voiceDbfs !== null && (
-          <line
-            x1={LEFT}
-            x2={W}
-            y1={y(voiceDbfs)}
-            y2={y(voiceDbfs)}
-            className="stroke-amber-500"
-            strokeDasharray="2 2"
-            strokeWidth={1}
-          />
-        )}
-
         {shown.map((m) => {
           const left = x(m.at - MINUTE_MS) + 0.75;
           const muted = isDigitalSilence(m);
@@ -172,6 +151,28 @@ export function InputLevelChart({ minutes, transcriptSpans, now }: InputLevelCha
           );
         })}
 
+        {/* Reference lines last, so they read across the bands rather than behind them. */}
+        <line
+          x1={LEFT}
+          x2={W}
+          y1={y(latest.pauseDbfs)}
+          y2={y(latest.pauseDbfs)}
+          className="stroke-gray-500 dark:stroke-gray-400"
+          strokeDasharray="4 3"
+          strokeWidth={1}
+        />
+        {voiceDbfs !== null && (
+          <line
+            x1={LEFT}
+            x2={W}
+            y1={y(voiceDbfs)}
+            y2={y(voiceDbfs)}
+            className="stroke-amber-500"
+            strokeDasharray="2 2"
+            strokeWidth={1}
+          />
+        )}
+
         <text x={LEFT} y={H - 2} fontSize={9} fill="currentColor">
           {clock(start)}
         </text>
@@ -201,6 +202,20 @@ export function InputLevelChart({ minutes, transcriptSpans, now }: InputLevelCha
           </li>
         )}
       </ul>
+
+      {/* Guidance in terms of the picture, not numbers: the numbers live in the code and in
+          docs/LIVE_AUDIO_CALIBRATION.md, and a value repeated here would go stale. */}
+      <details className="text-xs text-gray-600 dark:text-gray-300">
+        <summary className="cursor-pointer select-none">{s.statusInputLevelsHelpSummary}</summary>
+        <ul className="mt-1 ml-4 list-disc flex flex-col gap-1">
+          <li>{s.statusInputLevelsHelpBands}</li>
+          <li>{s.statusInputLevelsHelpMuted}</li>
+          <li>{s.statusInputLevelsHelpRed}</li>
+          <li>
+            {s.statusInputLevelsHelpCalibrate} <code>docs/LIVE_AUDIO_CALIBRATION.md</code>
+          </li>
+        </ul>
+      </details>
     </div>
   );
 }

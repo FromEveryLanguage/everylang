@@ -27,11 +27,16 @@ export interface InputLevelMinute {
   at: number;
   /** How many input frames the window held; 0 would mean no audio arrived at all. */
   frames: number;
-  /** Frame-level percentiles, whole dBFS. Digital silence is floored to -100. */
+  /** Share of frames that were digital zero (the channel muted), 0–100. */
+  mutedPct: number;
+  /**
+   * Frame-level percentiles of the live (not muted) frames, whole dBFS, floored at
+   * DIGITAL_SILENCE_DBFS. A minute with no live frame reads DIGITAL_SILENCE_DBFS throughout.
+   */
   p10: number;
   p50: number;
   p90: number;
-  /** Share of frames below `pauseDbfs`, 0–100. */
+  /** Share of live frames below `pauseDbfs`, 0–100. */
   belowPausePct: number;
   /** Quiet stretches long enough to count as a pause between words. */
   pauses: number;
@@ -55,7 +60,7 @@ export function readInputLevels(raw: readonly unknown[]): InputLevelMinute[] {
   for (const item of raw) {
     if (!item || typeof item !== "object") continue;
     const r = item as Partial<InputLevelMinute>;
-    const nums = [r.at, r.frames, r.p10, r.p50, r.p90] as unknown[];
+    const nums = [r.at, r.frames, r.mutedPct, r.p10, r.p50, r.p90] as unknown[];
     if (!nums.every((n) => typeof n === "number" && Number.isFinite(n))) continue;
     out.push({
       at: r.at!,
@@ -63,6 +68,7 @@ export function readInputLevels(raw: readonly unknown[]): InputLevelMinute[] {
       p10: r.p10!,
       p50: r.p50!,
       p90: r.p90!,
+      mutedPct: r.mutedPct!,
       belowPausePct: typeof r.belowPausePct === "number" ? r.belowPausePct : 0,
       pauses: typeof r.pauses === "number" ? r.pauses : 0,
       pauseDbfs: typeof r.pauseDbfs === "number" ? r.pauseDbfs : -60,
@@ -79,11 +85,9 @@ export function isDigitalSilence(m: InputLevelMinute): boolean {
 
 /**
  * A minute's loud frames (p90) at or above this read as someone talking. Measured, not
- * derived from the pause bar: across the four services in the 2026-11 logs (469 minutes),
- * this is the bar that flags exactly the six minutes Gemini heard speech and wrote nothing
- * (2026-11-29, 10:26-10:31) and no others. Lower bars also catch the half-muted minutes
- * where the board channel opens or closes; the median would miss quiet talking minutes,
- * whose medians run down to -56 while their p90 stays above -40.
+ * derived from the pause bar (the levels and the check against transcripts are in
+ * docs/LIVE_AUDIO_CALIBRATION.md). p90 rather than the median, because a quiet speaker's
+ * median falls well below this while their loud frames stay above it.
  */
 export const SPEECH_P90_DBFS = -45;
 

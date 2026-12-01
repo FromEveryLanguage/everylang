@@ -28,8 +28,9 @@
  * The whole lifecycle is reported via the injected `recordEvent` telemetry sink so we
  * can see how often sessions drop and how long any gap lasts.
  *
- * "Active but deaf" is the failure mode this file is shaped around; the incident
- * history and the reasoning behind each layer are in docs/live-audio-resilience.md.
+ * "Active but deaf" is the failure mode this file is shaped around. The incident
+ * history and the reasoning behind each layer are in docs/live-audio-journal.md, the
+ * dated record for live audio: put what a service taught us there, not in comments here.
  */
 
 import {
@@ -53,7 +54,7 @@ import {
 import type { RemoteTrack } from "@livekit/rtc-node";
 import WebSocket from "ws";
 import { DEFAULT_SOURCE_LANGUAGE } from "../src/liveAudioConfig.ts";
-import type { InputLevelMinute } from "../src/liveAudioLevels.ts";
+import { DIGITAL_SILENCE_DBFS, type InputLevelMinute } from "../src/liveAudioLevels.ts";
 import type { TranscriptSegmentLog } from "./transcript-log.ts";
 
 export type BridgeStatus = "starting" | "active" | "error" | "closed";
@@ -133,29 +134,40 @@ const STALL_ESCALATE_AFTER = 3;
 // Proclaim service's convention; see docs/PROCLAIM_INTEGRATION.md).
 const RECONNECT_BACKOFF = { initialMs: 1_000, maxMs: 30_000 };
 
-// Silence gating uses two thresholds, because "have we been silent long enough to
-// stop paying?" and "is there any sound here worth keeping?" want opposite biases.
+// Three level bars, each of which has to sit in a particular gap between the levels a
+// sound board actually sends: speech, the gaps between words, an open channel with
+// nobody talking, and a muted channel (digital zero). Where each one has to sit, and
+// what goes wrong on either side, is below. The measured levels these defaults were set
+// from, and how to measure a new board, are in docs/LIVE_AUDIO_CALIBRATION.md; the
+// tests pin each default against those measurements.
 //
-// The *voice* bar (per-bridge, `silenceThresholdDbfs`) drives the suspend clock and
-// the resume trigger: only clear speech keeps the session alive / wakes it, so room
-// tone doesn't burn money and faint noise doesn't wake it to hallucinate on nothing.
-// That bar is also the feature's only switch. At SILENCE_GATING_OFF_DBFS every frame
-// reads as voice, so the suspend clock can never elapse and the bridge is a plain
-// always-on session — there is no second boolean to keep in sync with it, and no
-// configuration in which some of the gating machinery is live and the rest isn't.
-// SILENCE_THRESHOLD_DBFS is the level to use when you do want gating.
+// The *voice* bar (per-bridge, `silenceThresholdDbfs`, env
+// LIVE_AUDIO_SILENCE_THRESHOLD_DBFS) drives the suspend clock and the resume trigger:
+// SILENCE_SUSPEND_MS with every frame below it suspends the Gemini session, and the
+// first frame at or above it reopens one. It is also the feature's only switch. At
+// SILENCE_GATING_OFF_DBFS every frame reads as voice, so the suspend clock can never
+// elapse and the bridge is a plain always-on session — there is no second boolean to
+// keep in sync with it, and no configuration in which some of the gating machinery is
+// live and the rest isn't.
 //
-// SILENCE_FLOOR_DBFS (the *dead-air* floor, well below the voice bar) is the only
-// thing the gap-collapse is allowed to drop. An unvoiced consonant (/s/, /f/, a
-// plosive burst diluted across a 100 ms frame) can read below the voice bar but sits
-// far above this floor, so it is always kept — we never trade a clipped consonant
-// for lower latency. Only genuine near-digital dead air collapses. It belongs to the
-// reconnect buffer, not to gating, so it stays fixed however the voice bar is set.
-export const SILENCE_THRESHOLD_DBFS = -30;
+// SILENCE_THRESHOLD_DBFS is the level to use when you do want gating. It sits under
+// open-room tone, so in practice only a muted channel suspends: a frame of 16-bit audio
+// whose every sample is ±1 reads about -90, so anything below is digital zero or a
+// near-silent frame with a stray bit or two. Room tone keeps the session open. That
+// spends some money on empty rooms, but a bar inside room tone would suspend on a quiet
+// room and resume on a cough, and one inside speech loses words, which is the worst
+// failure this file has.
+//
+// SILENCE_FLOOR_DBFS (the *dead-air* floor) is the only thing the reconnect backlog's
+// gap-collapse may drop. It sits under both quiet speech and the typical gap between
+// words, at the top of open-room tone, so the collapse removes empty room and never a
+// quiet word. It belongs to the reconnect buffer, not to gating, so it stays fixed
+// however the voice bar is set.
+export const SILENCE_THRESHOLD_DBFS = -90;
 // Gating off. `frameRmsDbfs` bottoms out at -Infinity for pure digital silence, and
 // the voice test is `>=`, so at this bar even a frame of zeroes counts as voice.
 export const SILENCE_GATING_OFF_DBFS = -Infinity;
-export const SILENCE_FLOOR_DBFS = -50;
+export const SILENCE_FLOOR_DBFS = -75;
 const SILENCE_SUSPEND_MS = 30_000;
 const SILENCE_CHECK_INTERVAL_MS = 5_000;
 
@@ -185,12 +197,16 @@ const SILENCE_PREROLL_FRAMES = Math.round(500 / INPUT_FRAME_MS);
 // faint consonant is never dropped for latency (see SILENCE_FLOOR_DBFS).
 const MAX_GAP_SILENCE_FRAMES = Math.round(300 / INPUT_FRAME_MS);
 
-// A *pause*: at least PAUSE_FRAMES consecutive input frames below PAUSE_DBFS. Looser
-// than the voice bar: it only has to find a gap between words, not prove the room is
-// empty, and a false positive costs no more than swapping without waiting did. Session
-// swaps wait for one (below); the once-a-minute input level summary counts them, so
-// whether this feed has pauses at this bar can be read from the logs.
-export const PAUSE_DBFS = -40;
+// A *pause*: at least PAUSE_FRAMES consecutive input frames below the pause bar.
+// Session swaps wait for one (below). It has to sit between quiet speech and the usual
+// gap between words: too high and a "pause" fires inside a word, and the swap costs that
+// word; too low and the swap just waits for its deadline. The second is cheap and the
+// first isn't, so the default errs low.
+//
+// Per deployment (env LIVE_AUDIO_PAUSE_DBFS), because it depends on the sound board.
+// The once-a-minute level summary counts pauses at whatever bar is set, so the logs
+// and /status show whether this feed has enough of them.
+export const PAUSE_DBFS = -60;
 export const PAUSE_FRAMES = Math.round(300 / INPUT_FRAME_MS);
 
 // Session swaps. Gemini ends every translate session at ~10 minutes, with a goAway
@@ -228,7 +244,7 @@ const VOICED_OUTPUT_DBFS = -45;
 
 // The primary bridge logs a summary of its input level once a minute, so the voice
 // bar (LIVE_AUDIO_SILENCE_THRESHOLD_DBFS) and PAUSE_DBFS can be set from the levels
-// the sound board actually sends rather than guessed.
+// the sound board actually sends.
 const LEVEL_SUMMARY_MS = 60_000;
 
 /**
@@ -269,40 +285,53 @@ export function isSilentFrame(
 }
 
 /**
- * A window of frame levels (dBFS, in arrival order), rounded to whole dBFS:
- * percentiles, the share below PAUSE_DBFS, and how many pauses it held.
- * `pauses` is what a pause-timed swap depends on. The percentiles can't show it:
- * a feed can be 30% quiet frames and still never be quiet for 300ms at a stretch.
+ * A window of frame levels (dBFS as `frameRmsDbfs` gives them, in arrival order),
+ * rounded to whole dBFS.
+ *
+ * Muted frames (digital zero, -Infinity) are counted in `mutedPct` and kept out of the
+ * percentiles and `belowPausePct`, which describe the live audio only. Otherwise a
+ * minute in which the channel opened or closed reads as quieter speech than anyone
+ * spoke, and no bar can be set from it. A window with no live frame at all reports
+ * DIGITAL_SILENCE_DBFS for every percentile, the value a muted minute has always had.
+ *
+ * `pauses` counts over every frame, muted ones included, because it answers what a
+ * pause-timed swap sees, and a swap is happy to land in a muted stretch. The
+ * percentiles can't show it: a feed can be 30% quiet frames and still never be quiet
+ * for 300ms at a stretch.
  */
-export function summarizeLevels(levels: number[]): {
+export function summarizeLevels(levels: number[], pauseDbfs: number = PAUSE_DBFS): {
   frames: number;
+  mutedPct: number;
   p10: number;
   p50: number;
   p90: number;
   belowPausePct: number;
   pauses: number;
 } {
-  const sorted = [...levels].sort((a, b) => a - b);
+  const live = levels.filter((d) => d !== -Infinity).map((d) => Math.max(d, DIGITAL_SILENCE_DBFS));
+  const sorted = [...live].sort((a, b) => a - b);
   const at = (q: number) =>
-    sorted.length ? Math.round(sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))]) : 0;
-  let below = 0;
+    sorted.length
+      ? Math.round(sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))])
+      : DIGITAL_SILENCE_DBFS;
   let run = 0;
   let pauses = 0;
   for (const d of levels) {
-    if (d < PAUSE_DBFS) {
-      below++;
+    if (d < pauseDbfs) {
       run++;
       if (run === PAUSE_FRAMES) pauses++; // count each quiet run once
     } else {
       run = 0;
     }
   }
+  const below = live.filter((d) => d < pauseDbfs).length;
   return {
     frames: levels.length,
+    mutedPct: levels.length ? Math.round((100 * (levels.length - live.length)) / levels.length) : 0,
     p10: at(0.1),
     p50: at(0.5),
     p90: at(0.9),
-    belowPausePct: levels.length ? Math.round((100 * below) / levels.length) : 0,
+    belowPausePct: live.length ? Math.round((100 * below) / live.length) : 0,
     pauses,
   };
 }
@@ -319,6 +348,17 @@ export function parseSilenceThresholdDbfs(raw: string | undefined): number {
   if (raw == null || raw.trim() === "") return SILENCE_GATING_OFF_DBFS;
   const parsed = Number(raw);
   return Number.isFinite(parsed) ? parsed : SILENCE_GATING_OFF_DBFS;
+}
+
+/**
+ * Read the pause bar from its env value (`LIVE_AUDIO_PAUSE_DBFS`). Unset, or anything
+ * that isn't a finite level, falls back to PAUSE_DBFS: a typo must not leave swaps
+ * waiting on a bar no frame can cross.
+ */
+export function parsePauseDbfs(raw: string | undefined): number {
+  if (raw == null || raw.trim() === "") return PAUSE_DBFS;
+  const parsed = Number(raw.trim());
+  return Number.isFinite(parsed) ? parsed : PAUSE_DBFS;
 }
 
 /**
@@ -379,7 +419,7 @@ export interface AudioParticipantLike {
  * so the rejoin opened a second pipe alongside the first. Both then fed the same Gemini
  * session, at 2x real time, which Gemini can only emit at 1x — the translation fell a
  * second behind per second of speech and could never catch up. Each further rejoin added
- * another multiple. See docs/live-audio-resilience.md.
+ * another multiple. See docs/live-audio-journal.md.
  */
 interface OrganizerPipe {
   /** Creation order. An id for logs and telemetry; carries no ordering semantics. */
@@ -564,14 +604,14 @@ export class TranslationBridge {
   private drainTimer: ReturnType<typeof setTimeout> | null = null;
   // When the current session's goAway says it will be cut off (0 = no goAway yet).
   private goAwayDeadlineAt: number = 0;
-  // Consecutive input frames below PAUSE_DBFS.
+  // Consecutive input frames below the pause bar.
   private quietFrames: number = 0;
   // Input levels since the last summary (primary bridge only).
   private levelWindow: number[] = [];
   private levelWindowStartedAt: number = 0;
 
   // Organizer-audio liveness. The bridge's defining failure mode is going deaf while
-  // staying `active` (see docs/live-audio-resilience.md), so the input side is
+  // staying `active` (see docs/live-audio-journal.md), so the input side is
   // continuously reconciled and watched. `pipes` dedupes piping (TrackSubscribed can be
   // delivered redundantly) and is the handle used to *retire* a pipe; it is cleared when
   // a track's stream ends, so a re-subscribed track pipes again. `lastOrganizerFrameAt`
@@ -609,6 +649,9 @@ export class TranslationBridge {
   // and always active.
   private readonly silenceThresholdDbfs: number;
 
+  /** Below this for PAUSE_FRAMES is a pause between words (see PAUSE_DBFS). */
+  private readonly pauseDbfs: number;
+
   /** Where the once-a-minute level summary goes besides the log (the session doc, for /status). */
   private readonly onInputLevel: ((entry: InputLevelMinute) => void) | null;
 
@@ -626,6 +669,7 @@ export class TranslationBridge {
       sourceLanguage?: string;
       recordEvent?: RecordEvent | null;
       silenceThresholdDbfs?: number;
+      pauseDbfs?: number;
       onInputLevel?: ((entry: InputLevelMinute) => void) | null;
     }
   ) {
@@ -642,6 +686,7 @@ export class TranslationBridge {
     this.sourceLanguage = config.sourceLanguage ?? DEFAULT_SOURCE_LANGUAGE;
     this.recordEvent = config.recordEvent ?? null;
     this.silenceThresholdDbfs = config.silenceThresholdDbfs ?? SILENCE_GATING_OFF_DBFS;
+    this.pauseDbfs = config.pauseDbfs ?? PAUSE_DBFS;
     this.onInputLevel = config.onInputLevel ?? null;
   }
 
@@ -1860,7 +1905,7 @@ export class TranslationBridge {
     // count runs whether or not a standby is waiting, so one that becomes ready in the
     // middle of a pause takes over on the next quiet frame. Either way the frame that
     // triggers it is quiet, and it goes to the new session.
-    this.quietFrames = dbfs < PAUSE_DBFS ? this.quietFrames + 1 : 0;
+    this.quietFrames = dbfs < this.pauseDbfs ? this.quietFrames + 1 : 0;
     if (this.standbyWs && this.quietFrames >= PAUSE_FRAMES) this.promoteStandby("pause");
     const isVoice = dbfs >= this.silenceThresholdDbfs;
     if (isVoice) {
@@ -1899,20 +1944,20 @@ export class TranslationBridge {
     if (!this.writesSourceTranscript) return;
     const now = Date.now();
     if (!this.levelWindowStartedAt) this.levelWindowStartedAt = now;
-    this.levelWindow.push(Math.max(dbfs, -100)); // digital silence → a finite floor
+    this.levelWindow.push(dbfs); // muted frames stay -Infinity; summarizeLevels sets them apart
     if (now - this.levelWindowStartedAt < LEVEL_SUMMARY_MS) return;
-    const summary = summarizeLevels(this.levelWindow);
+    const summary = summarizeLevels(this.levelWindow, this.pauseDbfs);
     this.levelWindow = [];
     this.levelWindowStartedAt = now;
     console.log(
-      `[TranslationBridge:${this.targetLanguage}] Input level, last minute: p10=${summary.p10} p50=${summary.p50} p90=${summary.p90} dBFS; below pause bar ${summary.belowPausePct}%, ${summary.pauses} pauses`
+      `[TranslationBridge:${this.targetLanguage}] Input level, last minute: p10=${summary.p10} p50=${summary.p50} p90=${summary.p90} dBFS; below pause bar ${summary.belowPausePct}%, ${summary.pauses} pauses; muted ${summary.mutedPct}%`
     );
     this.record("input_level_summary", summary);
     try {
       this.onInputLevel?.({
         at: now,
         ...summary,
-        pauseDbfs: PAUSE_DBFS,
+        pauseDbfs: this.pauseDbfs,
         voiceDbfs: Number.isFinite(this.silenceThresholdDbfs) ? this.silenceThresholdDbfs : null,
       });
     } catch (e) {
