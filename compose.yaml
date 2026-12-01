@@ -5,7 +5,7 @@ services:
     environment:
       - Y_SWEET_AUTH=${Y_SWEET_AUTH:?set Y_SWEET_AUTH in .env (see template-.env)}
     ports:
-      - "5007:8080"
+      - "${Y_SWEET_PORT:-5007}:8080"
     volumes:
       - ysweet-data:/data
     restart: unless-stopped
@@ -23,7 +23,7 @@ services:
       secrets:
         - posthog_cli_token
     ports:
-      - "5008:5008"
+      - "${APP_PORT:-5008}:5008"
     environment:
       - PORT=5008
       - YSWEET_CONNECTION_STRING=ys://${Y_SWEET_SERVER_TOKEN:?set Y_SWEET_SERVER_TOKEN in .env (see template-.env)}@y-sweet:8080
