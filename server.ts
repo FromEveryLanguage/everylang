@@ -649,7 +649,7 @@ app.get('/api/livekit/translate/status', (req, res) => {
 // session warning, to watch a swap land on a pause and the old session drain.
 //
 // …then confirm translation audio keeps flowing and `organizer_audio_reconciled` fires with
-// trigger "reconnected". See docs/live-audio-resilience.md.
+// trigger "reconnected". See docs/live-audio-journal.md.
 //
 // Chaos endpoint: refuses to run in production, since it deliberately breaks a live room.
 const SIMULATE_SCENARIOS: Record<string, SimulateScenarioKind> = {

@@ -631,6 +631,9 @@ has the longer version and the evidence behind it.
 
 ### Live Audio (LiveKit + Gemini Live)
 Lazily imported in [App.tsx](src/App.tsx) so the LiveKit SDK stays out of the main bundle.
+[docs/live-audio-journal.md](docs/live-audio-journal.md) is the dated record of what services
+have taught us here; read it before changing the bridge, and add to it rather than writing
+incident history into comments.
 - [ListenViewer.tsx](src/ListenViewer.tsx) - Listener pane: opt-in audio, translator-bot lifecycle, status light
 - [BroadcastControl.tsx](src/BroadcastControl.tsx) - Speaker pane: mic publishing, level meter, listener dashboard
 - [LiveTranscript.tsx](src/LiveTranscript.tsx) - Transcript for one language code, read from Yjs (no LiveKit dependency)

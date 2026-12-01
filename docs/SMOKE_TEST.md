@@ -96,7 +96,7 @@ an incident happens that this list would not have caught, add a line.
       speech must start a *new* utterance with a pause divider covering the outage, not get
       glued onto the sentence that was in flight when the server went down.
 - [ ] **The LiveKit full reconnect** (the 2026-07-12 outage — see
-      [live-audio-resilience.md](live-audio-resilience.md)). With a bridge running and the
+      [live-audio-journal.md](live-audio-journal.md)). With a bridge running and the
       speaker talking, force the reconnect that once deafened every translator for six
       minutes:
 
