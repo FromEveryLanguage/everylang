@@ -284,9 +284,9 @@ untouched and stays on the cheap default model.
 **Dump surface decision (user):** the **review page** — a free-text reference box per
 item (local component state), passed to `/api/translateItem`. **Proclaim is out of the
 reference loop** for now: the service still auto-translates the active item from scratch,
-but no longer reads/forwards its translation-screen text. (The `proclaim_lib` helpers
-`get_translation_screen_idx` / `existing_translation_text` remain for if/when Proclaim
-re-enters the loop.)
+but no longer reads/forwards its translation-screen text. (The helpers that read it, and
+the `existingTranslation` snapshot field / prompt section, were removed in 2026-12 once
+the French/Haitian screen stopped being used in Proclaim at all.)
 
 Still open:
 - ~~Later: give the model **tool access** to look up Bible passages~~ — **DONE.** See

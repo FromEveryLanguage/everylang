@@ -732,12 +732,11 @@ const buildSlideTranslationPrompt = (params: {
     sourceSlides: string[];
     targets: DraftItemTarget[];
     referenceText?: string;
-    existingTranslation?: string;
     generalContext?: string;
     itemTitle?: string;
     bibleLanguages: string[];
 }): string => {
-    const { sourceSlides, targets, referenceText, existingTranslation, generalContext, itemTitle, bibleLanguages } = params;
+    const { sourceSlides, targets, referenceText, generalContext, itemTitle, bibleLanguages } = params;
 
     const contextSection = generalContext
         ? `
@@ -759,19 +758,6 @@ language, prefer and adapt its wording for the matching slides; otherwise ignore
 <reference_material>
 ${referenceText}
 </reference_material>
-`
-        : '';
-
-    const existingTranslationSection = existingTranslation
-        ? `
-An existing translation for these slides is shown below (pulled from the presentation
-software). It may itself be machine-generated and imperfect: keep its wording where it is
-accurate and natural, but correct it where it is wrong, awkward, or mistranslated — do not
-treat it as authoritative. It may be segmented differently from the source slides.
-
-<existing_translation>
-${existingTranslation}
-</existing_translation>
 `
         : '';
 
@@ -828,7 +814,7 @@ not something to translate.
 <targets>
 ${targetsDocument}
 </targets>
-${LINE_BREAK_POLICY}${referenceSection}${existingTranslationSection}${bibleSection}${toolInstruction}`;
+${LINE_BREAK_POLICY}${referenceSection}${bibleSection}${toolInstruction}`;
 };
 
 /**
@@ -891,11 +877,6 @@ export const draftItemTranslations = async (
         sourceSlides: string[];
         targets: DraftItemTarget[];
         referenceText?: string;
-        /**
-         * An existing translation pulled from the presentation software. Possibly itself
-         * machine-generated, so framed cautiously — kept where good, corrected where not.
-         */
-        existingTranslation?: string;
         /** General context describing the setting and intent of the translations. */
         generalContext?: string;
         model?: string;
@@ -915,7 +896,7 @@ export const draftItemTranslations = async (
         observability?: AgentObservability;
     },
 ): Promise<Record<string, TranslationBlockResult[]>> => {
-    const { sourceSlides, targets, referenceText, existingTranslation, generalContext, onToolCall, onConversation, onUsage, observability } = params;
+    const { sourceSlides, targets, referenceText, generalContext, onToolCall, onConversation, onUsage, observability } = params;
     const itemTitle = params.itemTitle?.trim();
     const model = params.model ?? provider.defaultModel;
     // Languages we can actually fetch canonical Scripture for.
@@ -927,7 +908,6 @@ export const draftItemTranslations = async (
         sourceSlides,
         targets,
         referenceText,
-        existingTranslation,
         generalContext,
         itemTitle,
         bibleLanguages,

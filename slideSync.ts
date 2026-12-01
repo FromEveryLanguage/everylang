@@ -30,7 +30,6 @@ export interface FeedItem {
   slides: string[];
   itemKind: string;
   slidesHash: string;
-  existingTranslation: string | null;
 }
 
 export interface FeedSnapshot {
@@ -73,7 +72,6 @@ export function parseSnapshot(raw: unknown): FeedSnapshot | null {
       slides: it.slides,
       itemKind: it.itemKind,
       slidesHash: it.slidesHash,
-      existingTranslation: isString(it.existingTranslation) ? it.existingTranslation : null,
     };
   }
   const session = r.session as Record<string, unknown> | null | undefined;
@@ -203,7 +201,6 @@ export type TranslateItemFn = (params: {
   slides: string[];
   itemTitle: string;
   itemId: string;
-  existingTranslation: string | null;
   docId: string;
 }) => Promise<Record<string, PerSlideTranslation[]> | null>;
 
@@ -260,7 +257,6 @@ export class TranslateAhead {
           slides: item.slides,
           itemTitle: item.title,
           itemId: item.itemId,
-          existingTranslation: item.existingTranslation,
           docId: this.docId,
         });
         if (translations) storeTranslations(this.doc, item.slides, translations);

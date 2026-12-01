@@ -422,13 +422,12 @@ app.use(
     writeAuth,
     getDoc: (docId) => slideConversations.getDoc(docId),
     languages: SLIDE_TRANSLATION_LANGUAGES,
-    translate: async ({ slides, itemTitle, itemId, existingTranslation, docId }) => {
+    translate: async ({ slides, itemTitle, itemId, docId }) => {
       try {
         const { translations } = await draftItem({
           slides,
           languages: SLIDE_TRANSLATION_LANGUAGES,
           docId,
-          existingTranslation: existingTranslation ?? undefined,
           itemTitle: itemTitle && itemTitle !== 'Unknown' ? itemTitle : undefined,
           itemId,
           source: 'translateAhead',
@@ -763,9 +762,7 @@ app.post('/api/slideLibrary', requireWriteKey('/api/slideLibrary'), async (req, 
  * "draft") and the server's own translate-ahead worker for the Proclaim feed.
  *
  * `reference` is a free-text dump (possibly multilingual, arbitrarily segmented) the model
- * uses where it covers a target language. `existingTranslation` is the presentation
- * software's own translation — grounding the model can keep where good and correct where
- * not. `itemTitle` (e.g. "Psalm 23") is a lookup cue the slide text lacks. `itemId` keys the
+ * uses where it covers a target language. `itemTitle` (e.g. "Psalm 23") is a lookup cue the slide text lacks. `itemId` keys the
  * conversation so the review screen can find it; ad-hoc pastes fall back to a content hash.
  */
 async function draftItem({
@@ -773,7 +770,6 @@ async function draftItem({
   languages: requestedLanguages,
   docId,
   reference,
-  existingTranslation,
   itemTitle,
   itemId,
   source,
@@ -782,7 +778,6 @@ async function draftItem({
   languages: string[];
   docId: string;
   reference?: string;
-  existingTranslation?: string;
   itemTitle?: string;
   itemId?: string;
   source: string;
@@ -808,7 +803,6 @@ async function draftItem({
         sourceSlides,
         targets,
         referenceText: reference || undefined,
-        existingTranslation: existingTranslation || undefined,
         generalContext: SLIDE_TRANSLATION_CONTEXT,
         itemTitle: itemTitle || undefined,
         model: STRONG_MODEL,
@@ -856,7 +850,7 @@ async function draftItem({
 }
 
 // The review screen's "draft" for one item. Body: { slides, languages, docId, reference?,
-// existingTranslation?, itemTitle?, itemId? } — see draftItem.
+// itemTitle?, itemId? } — see draftItem.
 app.post('/api/translateItem', requireWriteKey('/api/translateItem'), async (req, res) => {
   const slides = (req.body?.slides as string[]) ?? [];
   const requestedLanguages = (req.body?.languages as string[]) ?? [];
@@ -872,7 +866,6 @@ app.post('/api/translateItem', requireWriteKey('/api/translateItem'), async (req
     languages: requestedLanguages,
     docId,
     reference: (req.body?.reference as string | undefined)?.trim(),
-    existingTranslation: (req.body?.existingTranslation as string | undefined)?.trim(),
     itemTitle: (req.body?.itemTitle as string | undefined)?.trim(),
     itemId: (req.body?.itemId as string | undefined)?.trim(),
     source: 'translateItem',

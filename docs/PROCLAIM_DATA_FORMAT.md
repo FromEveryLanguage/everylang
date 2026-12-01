@@ -198,7 +198,7 @@ The `Content` JSON includes:
     { "name": "French",        "outputKind": "SlidesAlternateContent" }
   ]
   ```
-  We filter to screens with `outputKind` in `["Slides", "SlidesAlternateContent"]` and identify translation screens by name (containing "French" or "Haitian").
+  We no longer read this. The service used to find a hand-typed French/Haitian translation screen here; that screen is retired, and we only read each item's main content (`MAIN_CONTENT_KEYS` in `proclaim_lib.py`).
 
 #### `ServiceItems`
 
@@ -249,7 +249,7 @@ The `Content` JSON structure varies by `ServiceItemKind`. All text content is st
 
 #### Common keys
 
-- **`slideOutput:{N}:RichTextXml`** — The content for screen index N (0-based, but offset by -1 from VirtualScreens index). For example, if the translation screen is at VirtualScreens index 2, the translation content is at `slideOutput:1:RichTextXml`.
+- **`slideOutput:{N}:RichTextXml`** — The content for screen index N (0-based, but offset by -1 from VirtualScreens index). For example, a screen at VirtualScreens index 2 has its override at `slideOutput:1:RichTextXml`. Older presentations still carry these for the retired translation screen; parsing ignores them.
 - **`slideOutput:{N}:MediaId`** — Media ID for screen N.
 
 #### `SongLyrics`
