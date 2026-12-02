@@ -16,7 +16,8 @@ import { WriteAuth, resolveWriteAuthConfig } from './writeAuth.ts';
 import { SessionRegistry } from './sessionRegistry.ts';
 import { makeSlideSnapshotRouter } from './slideSnapshotRoutes.ts';
 import type { FeedSnapshot, TranslateItemFn } from './slideSync.ts';
-import { slideTranslationKey } from './src/slideTranslation.ts';
+import { firstOfLookups, slideTranslationKey } from './src/slideTranslation.ts';
+import { translateItem, type MultiLangTranslateFn } from './src/slideItemTranslation.ts';
 import { SlideLibrary } from './slideLibrary.ts';
 
 const BOOTH_KEY = '0123456789abcdef0123';
@@ -252,5 +253,37 @@ describe('POST /api/proclaim/snapshot', () => {
     expect(reloaded.lookup('French', 'Amazing grace')).toEqual({ text: 'Grâce infinie', provenance: 'human' });
     expect(reloaded.lookup('French', 'This week')).toBeUndefined();
     expect(reloaded.list()).toHaveLength(4);
+  });
+
+  it('an edited item sends the model only the slides the doc lacks (#186)', async () => {
+    const library = new SlideLibrary(path.join(dir, 'library.json'));
+    await library.load();
+    const base = await serve('enforce', () => {}, library);
+    const v1 = { itemId: 'a', title: 'A', slides: ['One'], itemKind: 'Content', slidesHash: 'h1' };
+    await post(base, { snapshot: onAir({ items: { a: v1 } }) });
+    await vi.waitFor(() => expect(translate).toHaveBeenCalledTimes(1));
+
+    // From here on, translate the way server.ts does: real translateItem, library then doc.
+    const model = vi.fn<MultiLangTranslateFn>(async ({ slides, targets }) =>
+      Object.fromEntries(targets.map((t) => [
+        t.language,
+        slides.filter((_, i) => t.isTranslationNeeded[i])
+          .map((s) => ({ sourceText: s, translatedText: `${t.language}:${s}` })),
+      ])),
+    );
+    translate.mockImplementation(({ slides, docLookup }) =>
+      translateItem({ slides, languages: LANGS, lookup: firstOfLookups(library.toLookup(), docLookup), translate: model }),
+    );
+    // An operator adds a slide in Proclaim: new hash, one slide the doc already has.
+    const v2 = { ...v1, slides: ['One', 'Two'], slidesHash: 'h2' };
+    await post(base, { snapshot: onAir({ items: { a: v2 }, seq: 2 }) });
+    await vi.waitFor(() => expect(model).toHaveBeenCalledTimes(1));
+    for (const target of model.mock.calls[0][0].targets) {
+      expect(target.isTranslationNeeded).toEqual([false, true]);
+    }
+    const doc = docs.get(registry.current().docId)!;
+    await vi.waitFor(() =>
+      expect(doc.getMap<{ text: string }>('slideTranslations').get(slideTranslationKey('French', 'Two'))?.text).toBe('French:Two'),
+    );
   });
 });

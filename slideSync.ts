@@ -19,7 +19,11 @@
  */
 import * as Y from 'yjs';
 
-import { slideTranslationKey, type SlideTranslationEntry } from './src/slideTranslation.ts';
+import {
+  slideTranslationKey,
+  type SlideTranslationEntry,
+  type SlideTranslationLookup,
+} from './src/slideTranslation.ts';
 import type { PerSlideTranslation } from './src/slideItemTranslation.ts';
 
 // --- The wire shape (FeedSnapshot.to_json() in slide_feed.py) ------------------------
@@ -202,6 +206,12 @@ export type TranslateItemFn = (params: {
   itemTitle: string;
   itemId: string;
   docId: string;
+  /**
+   * What the day's doc already holds. A slide found here is done: translate-ahead only fills
+   * gaps, so sending it to the model again would pay for a result `storeTranslations`
+   * discards (#186). Re-translating is for an explicit request, not this path.
+   */
+  docLookup: SlideTranslationLookup;
 }) => Promise<Record<string, PerSlideTranslation[]> | null>;
 
 /**
@@ -253,6 +263,7 @@ export class TranslateAhead {
   }
 
   private async drain(): Promise<void> {
+    const map = this.doc.getMap<SlideTranslationEntry>('slideTranslations');
     for (let item = this.nextPending(); item; item = this.nextPending()) {
       this.attempted.set(item.itemId, item.slidesHash);
       try {
@@ -261,6 +272,8 @@ export class TranslateAhead {
           itemTitle: item.title,
           itemId: item.itemId,
           docId: this.docId,
+          docLookup: (language, slideText) =>
+            map.get(slideTranslationKey(language, slideText)),
         });
         if (!translations) continue;
         const written = storeTranslations(this.doc, item.slides, translations);
