@@ -422,6 +422,7 @@ app.use(
     writeAuth,
     getDoc: (docId) => slideConversations.getDoc(docId),
     languages: SLIDE_TRANSLATION_LANGUAGES,
+    library: slideLibrary,
     translate: async ({ slides, itemTitle, itemId, docId }) => {
       try {
         const { translations } = await draftItem({

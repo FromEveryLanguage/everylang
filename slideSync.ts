@@ -222,6 +222,7 @@ export class TranslateAhead {
   private languages: readonly string[];
   private translate: TranslateItemFn;
   private onError: (err: unknown) => void;
+  private archive: DraftArchive | undefined;
 
   constructor(
     doc: Y.Doc,
@@ -229,7 +230,9 @@ export class TranslateAhead {
     languages: readonly string[],
     translate: TranslateItemFn,
     onError: (err: unknown) => void = () => {},
+    archive?: DraftArchive,
   ) {
+    this.archive = archive;
     this.doc = doc;
     this.docId = docId;
     this.languages = languages;
@@ -259,7 +262,11 @@ export class TranslateAhead {
           itemId: item.itemId,
           docId: this.docId,
         });
-        if (translations) storeTranslations(this.doc, item.slides, translations);
+        if (!translations) continue;
+        const written = storeTranslations(this.doc, item.slides, translations);
+        if (this.archive && written.length && LIBRARY_ITEM_KINDS.has(item.itemKind)) {
+          await this.archive.keepDrafts(written);
+        }
       } catch (err) {
         this.onError(err);
       }
@@ -290,17 +297,42 @@ export function scanOrder(snap: FeedSnapshot): string[] {
   return i < 0 ? [...snap.order] : [...snap.order.slice(i), ...snap.order.slice(0, i)];
 }
 
+/** One entry `storeTranslations` actually wrote, for passing on to the library. */
+export interface StoredDraft {
+  language: string;
+  sourceText: string;
+  entry: SlideTranslationEntry;
+}
+
+/**
+ * Where translate-ahead keeps drafts beyond the day's doc (the slide library, in the server).
+ * It must not replace what it already holds: that may be a reviewer's save.
+ */
+export interface DraftArchive {
+  keepDrafts(drafts: StoredDraft[]): Promise<unknown>;
+}
+
+/**
+ * Item kinds whose drafts are kept in the library for later services. Songs come back week
+ * after week, and the library is what makes the second singing reuse the first one's text
+ * instead of paying for a fresh draft that may read differently. Sermon slides and
+ * announcements are one-offs and would only bury the songs in the review screen.
+ */
+export const LIBRARY_ITEM_KINDS: ReadonlySet<string> = new Set(['SongLyrics']);
+
 /**
  * Write per-slide results into `slideTranslations`, filling gaps only. Keys are
  * content-addressed, so an existing entry already translates this exact text — and it may
  * be a reviewer's save or an agent follow-up's revision, which a fresh draft must not undo.
+ * Returns what it wrote.
  */
 export function storeTranslations(
   doc: Y.Doc,
   slides: string[],
   translations: Record<string, PerSlideTranslation[]>,
-): void {
+): StoredDraft[] {
   const map = doc.getMap<SlideTranslationEntry>('slideTranslations');
+  const written: StoredDraft[] = [];
   doc.transact(() => {
     for (const [language, perSlide] of Object.entries(translations)) {
       slides.forEach((slide, i) => {
@@ -308,14 +340,17 @@ export function storeTranslations(
         if (!slide.trim() || !entry) return;
         const key = slideTranslationKey(language, slide);
         if (map.has(key)) return;
-        map.set(key, {
+        const stored: SlideTranslationEntry = {
           text: entry.text ?? '',
           provenance: entry.provenance ?? 'llm',
           ...(entry.note && { note: entry.note }),
-        });
+        };
+        map.set(key, stored);
+        written.push({ language, sourceText: slide, entry: stored });
       });
     }
   });
+  return written;
 }
 
 // --- What the service says about itself ------------------------------------------------

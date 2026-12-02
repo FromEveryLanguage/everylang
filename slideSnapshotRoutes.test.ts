@@ -17,6 +17,7 @@ import { SessionRegistry } from './sessionRegistry.ts';
 import { makeSlideSnapshotRouter } from './slideSnapshotRoutes.ts';
 import type { FeedSnapshot, TranslateItemFn } from './slideSync.ts';
 import { slideTranslationKey } from './src/slideTranslation.ts';
+import { SlideLibrary } from './slideLibrary.ts';
 
 const BOOTH_KEY = '0123456789abcdef0123';
 const LAPTOP_KEY = 'fedcba9876543210fedc';
@@ -49,6 +50,7 @@ afterEach(async () => {
 async function serve(
   mode: 'observe' | 'enforce' = 'enforce',
   log: (message: string) => void = () => {},
+  library?: SlideLibrary,
 ): Promise<string> {
   const writeAuth = new WriteAuth(
     resolveWriteAuthConfig({
@@ -68,6 +70,7 @@ async function serve(
         return docs.get(docId)!;
       },
       translate,
+      library,
       languages: LANGS,
       log,
     }),
@@ -224,5 +227,30 @@ describe('POST /api/proclaim/snapshot', () => {
     const { body } = await post(base, { snapshot: onAir(), docId: 'doc-test-123' });
     expect(body).toMatchObject({ docId: 'doc-test-123', source: 'override', applied: true });
     expect(registry.current().source).toBe('date');
+  });
+
+  it('keeps song drafts in the library for later services, and only songs', async () => {
+    const libraryPath = path.join(dir, 'library.json');
+    const library = new SlideLibrary(libraryPath);
+    await library.load();
+    // A reviewer already saved this line last month; the draft must not replace it.
+    await library.upsert({ language: 'French', sourceText: 'Amazing grace', text: 'Grâce infinie', provenance: 'human' });
+    const base = await serve('enforce', () => {}, library);
+    const song = { itemId: 'song', title: 'Song', slides: ['Amazing grace', 'How sweet'], itemKind: 'SongLyrics', slidesHash: 's1' };
+    const talk = { itemId: 'talk', title: 'Talk', slides: ['This week'], itemKind: 'Content', slidesHash: 't1' };
+    await post(base, { snapshot: onAir({ order: ['song', 'talk'], items: { song, talk }, activeItemId: 'song' }) });
+    await vi.waitFor(() => expect(translate).toHaveBeenCalledTimes(2));
+
+    // Read back from disk, as next week's server would.
+    const reloaded = new SlideLibrary(libraryPath);
+    await vi.waitFor(async () => {
+      await reloaded.load();
+      expect(reloaded.lookup('Spanish', 'Amazing grace')).toEqual({ text: 'Spanish:Amazing grace', provenance: 'llm' });
+    });
+    expect(reloaded.lookup('French', 'How sweet')).toEqual({ text: 'French:How sweet', provenance: 'llm' });
+    expect(reloaded.lookup('Spanish', 'How sweet')).toEqual({ text: 'Spanish:How sweet', provenance: 'llm' });
+    expect(reloaded.lookup('French', 'Amazing grace')).toEqual({ text: 'Grâce infinie', provenance: 'human' });
+    expect(reloaded.lookup('French', 'This week')).toBeUndefined();
+    expect(reloaded.list()).toHaveLength(4);
   });
 });
