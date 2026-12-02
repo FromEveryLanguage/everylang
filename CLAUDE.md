@@ -493,7 +493,6 @@ The viewer shows:
 
 - **Real-time updates**: No browser polling needed - updates instantly via Yjs
 - **Intelligent parsing**: Handles song sections, custom order sequences, Bible passages
-- **Translation support**: Extracts slides from translation screens (French, Haitian)
 - **Skipped items**: Shows blank for image slideshows and certain slide types
 - **Error reporting**: PostHog exception capture via env vars injected at install time
 

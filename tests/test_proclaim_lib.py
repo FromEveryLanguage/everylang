@@ -10,11 +10,8 @@ from proclaim_lib import (
     dotnet_ticks_to_unix_seconds,
     modified_to_unix_seconds,
     parse_item_original,
-    parse_item_translation,
-    existing_translation_text,
     slides_hash,
     service_item_signatures,
-    build_seed_pairs,
     normalize_slide_text,
     slide_translation_key,
     section_key,
@@ -46,12 +43,14 @@ class FakeDB:
         return self.items.get(item_id)
 
 
-def content_item(main_lines=None, translation_lines=None, kind='Content', title='Call to Worship'):
+def content_item(main_lines=None, screen_override_lines=None, kind='Content', title='Call to Worship'):
+    # screen_override_lines: a per-screen `slideOutput` override, as older presentations
+    # carry for the retired French/Haitian translation screen. Parsing must ignore it.
     content = {}
     if main_lines is not None:
         content['_richtextfield:Main Content'] = richtext(main_lines)
-    if translation_lines is not None:
-        content['slideOutput:0:RichTextXml'] = richtext(translation_lines)
+    if screen_override_lines is not None:
+        content['slideOutput:0:RichTextXml'] = richtext(screen_override_lines)
     return {'ServiceItemKind': kind, 'Title': title, 'Content': json.dumps(content)}
 
 
@@ -88,50 +87,19 @@ def test_parse_item_original_blank_for_image_slideshow():
 
 
 def test_parse_item_original_missing_main_content_returns_none():
-    db = FakeDB({'item1': content_item(translation_lines=['Diapositive un'])})
+    db = FakeDB({'item1': content_item(screen_override_lines=['Diapositive un'])})
     assert parse_item_original(db, 'item1') is None
 
 
-def test_parse_item_original_uses_main_not_translation_screen():
+def test_parse_item_original_uses_main_not_a_screen_override():
     db = FakeDB({
         'item1': content_item(
             main_lines=['English one', '--', 'English two'],
-            translation_lines=['Trad un', '--', 'Trad deux'],
+            screen_override_lines=['Trad un', '--', 'Trad deux'],
         )
     })
     item = parse_item_original(db, 'item1')
     assert item.slides == ['English one', 'English two']
-
-
-def test_parse_item_translation_still_reads_translation_screen():
-    db = FakeDB({
-        'item1': content_item(
-            main_lines=['English one'],
-            translation_lines=['Trad un', '--', 'Trad deux'],
-        )
-    })
-    item = parse_item_translation(db, 'item1', translation_screen_idx=1)
-    assert item.slides == ['Trad un', 'Trad deux']
-
-
-def test_existing_translation_text_joins_translation_screen():
-    db = FakeDB({
-        'item1': content_item(
-            main_lines=['English one'],
-            translation_lines=['Trad un', '--', 'Trad deux'],
-        )
-    })
-    assert existing_translation_text(db, 'item1', translation_screen_idx=1) == 'Trad un\n\nTrad deux'
-
-
-def test_existing_translation_text_none_without_translation_screen():
-    db = FakeDB({'item1': content_item(main_lines=['English one'])})
-    assert existing_translation_text(db, 'item1', translation_screen_idx=1) is None
-
-
-def test_existing_translation_text_none_for_blank_item():
-    db = FakeDB({'img1': content_item(kind='ImageSlideshow', title='Slideshow')})
-    assert existing_translation_text(db, 'img1', translation_screen_idx=1) is None
 
 
 def test_slides_hash_is_stable_and_sensitive():
@@ -194,20 +162,6 @@ def test_parse_item_original_carries_the_rows_modified():
     db = FakeDB({'item1': row, 'item2': blank})
     assert parse_item_original(db, 'item1').modified == '2026-11-16T22:11:40Z'
     assert parse_item_original(db, 'item2').modified == '2026-10-14T15:59:56Z'
-
-
-def test_build_seed_pairs_aligns_equal_length_lists():
-    pairs = build_seed_pairs(['Hello', 'World'], ['Bonjour', 'Monde'])
-    assert pairs == [('Hello', 'Bonjour'), ('World', 'Monde')]
-
-
-def test_build_seed_pairs_returns_none_on_length_mismatch():
-    assert build_seed_pairs(['a', 'b'], ['x']) is None
-
-
-def test_build_seed_pairs_skips_empty_pairs():
-    pairs = build_seed_pairs(['Hello', ''], ['Bonjour', ''])
-    assert pairs == [('Hello', 'Bonjour')]
 
 
 def test_normalize_slide_text_matches_ts_behavior():

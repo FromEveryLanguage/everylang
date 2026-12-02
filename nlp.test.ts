@@ -151,22 +151,17 @@ describe('draftItemTranslations', () => {
     expect(call.contents[0].parts[0].text).not.toContain('reference_material');
   });
 
-  it('includes the general context and a cautious existing-translation section', async () => {
+  it('includes the general context', async () => {
     const { provider, generateContent } = fakeSilentProvider();
 
     await draftItemTranslations(provider, {
       sourceSlides: ['Hello'],
       targets: [{ language: 'French', isTranslationNeeded: [true], context: '' }],
       generalContext: 'PCA church; translations are for understanding, not singing.',
-      existingTranslation: 'Bonjour (peut-être généré par machine)',
     });
 
     const prompt = generateContent.mock.calls[0][0].contents[0].parts[0].text as string;
     expect(prompt).toContain('PCA church');
-    expect(prompt).toContain('existing_translation');
-    expect(prompt).toContain('Bonjour (peut-être généré par machine)');
-    // Framed cautiously, distinct from the trusted reference paste.
-    expect(prompt).toContain('may itself be machine-generated');
   });
 
   it('ignores out-of-range segmentIds and tolerates a minimal response', async () => {

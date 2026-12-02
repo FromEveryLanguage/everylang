@@ -30,7 +30,7 @@ def on_air_snap(item="item-1", slide=0, slides=("A", "B"), session_date: Optiona
         on_air=True,
         session=SessionInfo(presentation_id=presentation_id, session_date=session_date),
         order=[item],
-        items={item: FeedItem(item, "Title", list(slides), "Content", "h", None)},
+        items={item: FeedItem(item, "Title", list(slides), "Content", "h")},
         active_item_id=item,
         active_slide_index=slide,
         seq=1,
