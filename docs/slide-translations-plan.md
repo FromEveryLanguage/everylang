@@ -392,15 +392,20 @@ stored `status: 'reviewed' | 'auto'` (and its `reviewedAt` stamp) is history: th
 gone. It never earned its keep. Viewers were shown "unreviewed" on text nobody was going to
 fix mid-service, which is noise they can't act on. What replaced it:
 
-- `SlideTranslationEntry` is `{ text, provenance }`. Nothing branches on `provenance`.
-  `'imported'` and `'llm-agent'` went with the tier (no writer left, and an agent follow-up
+- `SlideTranslationEntry` is `{ text, provenance }`. Only the review screen's chip reads
+  `provenance` (see the library point below). `'imported'` and `'llm-agent'` went with the tier (no writer left, and an agent follow-up
   is as much `llm` as the first draft).
 - `resolveSlideTranslation` returns the first entry along the fallback chain. A Creole
   viewer with no Creole text now sees the French one whatever produced it; before, an
   unreviewed French text was withheld and the slide read "(not translated)".
-- The library is still the durable tier and still holds only what a human saved. The
-  review screen's chip says **Saved**: it is about persistence, not quality. Old library
-  files keep their `status`/`reviewedAt` fields on disk; nothing reads them.
+- The library is still the durable tier, but being in it does not mean a person approved
+  it. It was seeded with the year's song drafts (provenance `llm`), on the judgment that a
+  fresh model draft is not reliably better than one a congregation has already sung from,
+  and an entry in the library is reused without a model call. `provenance` is what tells a
+  reviewer's save (`human`) from one of those. The review screen's chip says **Saved** for
+  the first and flags the second as an unreviewed machine draft, with Save left enabled:
+  saving it unchanged is how a reviewer approves it. Old library files keep their
+  `status`/`reviewedAt` fields on disk; nothing reads them.
 - The server's translate-ahead (`storeTranslations` in `slideSync.ts`) **fills missing keys
   only**. Keys are content-addressed, so an existing entry already translates this exact
   text, and it may be a reviewer's save or an agent follow-up's revision that a fresh

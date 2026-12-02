@@ -22,6 +22,7 @@ import {
 
 type StringArrays = Record<string, string[]>;
 type NullableStringArrays = Record<string, (string | null)[]>;
+type SavedEntries = Record<string, (SlideTranslationEntry | null)[]>;
 
 function emptyArrays(length: number): StringArrays {
   return Object.fromEntries(languages.map((language) => [language, Array<string>(length).fill('')]));
@@ -30,6 +31,12 @@ function emptyArrays(length: number): StringArrays {
 function emptyNullableArrays(length: number): NullableStringArrays {
   return Object.fromEntries(
     languages.map((language) => [language, Array<string | null>(length).fill(null)]),
+  );
+}
+
+function emptySaved(length: number): SavedEntries {
+  return Object.fromEntries(
+    languages.map((language) => [language, Array<SlideTranslationEntry | null>(length).fill(null)]),
   );
 }
 
@@ -54,7 +61,7 @@ export function SlideReviewContainer() {
 
   const [slides, setSlides] = useState<string[]>([]);
   const [drafts, setDrafts] = useState<StringArrays>(() => emptyArrays(0));
-  const [savedTexts, setSavedTexts] = useState<NullableStringArrays>(() => emptyNullableArrays(0));
+  const [saved, setSaved] = useState<SavedEntries>(() => emptySaved(0));
   // The model's caveat on each draft. It travels with the draft text: replaced whenever the
   // draft is replaced from a model result, and cleared by Save (the saved entry has none).
   const [notes, setNotes] = useState<NullableStringArrays>(() => emptyNullableArrays(0));
@@ -81,11 +88,11 @@ export function SlideReviewContainer() {
 
   // What the library holds for these slides — the "Saved" chip compares each draft to it.
   const lookupSaved = useCallback(async (slideList: string[]) => {
-    const nextSaved = emptyNullableArrays(slideList.length);
+    const nextSaved = emptySaved(slideList.length);
     await Promise.all(
       languages.map(async (language) => {
         const entries = await lookupLibrary(language, slideList);
-        nextSaved[language] = entries.map((entry) => entry?.text ?? null);
+        nextSaved[language] = entries.map((entry) => entry ?? null);
       }),
     );
     return nextSaved;
@@ -100,9 +107,9 @@ export function SlideReviewContainer() {
     const nextNotes = emptyNullableArrays(slideList.length);
     for (const language of languages) {
       slideList.forEach((slide, i) => {
-        const saved = nextSaved[language][i];
-        if (saved) {
-          nextDrafts[language][i] = saved;
+        const savedEntry = nextSaved[language][i];
+        if (savedEntry) {
+          nextDrafts[language][i] = savedEntry.text;
           return;
         }
         const cached = translationsMap.get(slideTranslationKey(language, slide)) as
@@ -112,7 +119,7 @@ export function SlideReviewContainer() {
         nextNotes[language][i] = cached?.note ?? null;
       });
     }
-    setSavedTexts(nextSaved);
+    setSaved(nextSaved);
     setDrafts(nextDrafts);
     setNotes(nextNotes);
   }, [translationsMap, lookupSaved]);
@@ -135,7 +142,7 @@ export function SlideReviewContainer() {
       setError(null);
       setSlides(slideList);
       setDrafts(emptyArrays(slideList.length));
-      setSavedTexts(emptyNullableArrays(slideList.length));
+      setSaved(emptySaved(slideList.length));
       setNotes(emptyNullableArrays(slideList.length));
       if (slideList.length === 0) return;
       setBusy(true);
@@ -213,7 +220,7 @@ export function SlideReviewContainer() {
       setDrafts(nextDrafts);
       setNotes(nextNotes);
       // Ask the library rather than infer "saved" from the draft response.
-      setSavedTexts(await lookupSaved(slideList));
+      setSaved(await lookupSaved(slideList));
       // The server stored the agent conversation under this key; we read it live from Yjs.
       setConversationId(newId);
     } catch (err) {
@@ -297,9 +304,9 @@ export function SlideReviewContainer() {
           text: record.text,
           provenance: record.provenance,
         });
-        setSavedTexts((prev) => {
+        setSaved((prev) => {
           const next = { ...prev, [language]: [...(prev[language] ?? [])] };
-          next[language][slideIndex] = record.text;
+          next[language][slideIndex] = { text: record.text, provenance: record.provenance };
           return next;
         });
         setNotes((prev) => {
@@ -413,7 +420,7 @@ export function SlideReviewContainer() {
         slides={slides}
         languages={languages}
         drafts={drafts}
-        savedTexts={savedTexts}
+        saved={saved}
         notes={notes}
         editable={isEditor}
         busy={busy}

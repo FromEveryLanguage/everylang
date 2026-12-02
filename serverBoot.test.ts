@@ -116,7 +116,7 @@ beforeAll(async () => {
       SITE_NAME: 'Test Fellowship',
       SITE_LANGUAGES: 'es, ht,pt',
       LIVE_AUDIO_SOURCE_LANGUAGE: '',
-      // Keep the pinned session and reviewed-translation library out of ./audio-cache.
+      // Keep the pinned session and slide-translation library out of ./audio-cache.
       SESSION_REGISTRY_PATH: path.join(stateDir, 'current-session.json'),
       SLIDE_LIBRARY_PATH: path.join(stateDir, 'slide-library.json'),
     },

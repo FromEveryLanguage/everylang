@@ -2,8 +2,11 @@
  * Persistent, file-backed slide-translation library (server-side).
  *
  * This is the durable tier: it outlives the per-day Yjs doc and is reused across
- * services. Machine drafts are NOT stored here — those live in the per-day doc. An
- * entry is in the library because a human saved it.
+ * services, in place of a model call. Most of what a service drafts stays in the per-day
+ * doc; an entry gets here when a reviewer saves it (`human`) or when machine drafts are
+ * deliberately put here in bulk (`llm`), as the song drafts were. Being here is not a
+ * claim that a person approved the text: `provenance` is. See
+ * docs/slide-translations-plan.md.
  *
  * Files written before the reviewed/auto tier was dropped still carry `status` and
  * `reviewedAt` on each record. They are left on disk untouched and never read.
@@ -80,7 +83,7 @@ export class SlideLibrary {
     return (language, slideText) => this.lookup(language, slideText);
   }
 
-  /** All stored records , sorted by language then source text. */
+  /** All stored records, sorted by language then source text. */
   list(): SlideLibraryRecord[] {
     return [...this.records.values()].sort(
       (a, b) =>
