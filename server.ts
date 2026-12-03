@@ -96,9 +96,12 @@ const phClient = new PostHog(posthogKey ?? '', {
   disabled: !telemetryEnabled,
 });
 
+// The hot incremental notes path. Overridable because Google retires and gates models
+// faster than this code changes: since Sept 2026 the 2.5 models answer 404 to any key
+// without prior 2.5 usage, which silently broke notes translation on fresh keys.
 const geminiProvider = new GeminiProvider({
   apiKey: getEnvOrCrash('GEMINI_API_KEY'),
-  defaultModel: "gemini-2.5-flash-lite",
+  defaultModel: process.env.GEMINI_NOTES_MODEL || "gemini-3.5-flash-lite",
   maxTokens: 8192,
   posthog: phClient
 });
@@ -718,7 +721,19 @@ app.post('/api/requestTranslatedBlocks', requireWriteKey('/api/requestTranslated
     return await translateBlock(geminiProvider, todo, language);
   });
 
-  const results = await Promise.all(promises);
+  let results;
+  try {
+    results = await Promise.all(promises);
+  } catch (error) {
+    // Left to Express, an upstream Gemini error's own `status` becomes this route's status:
+    // a retired or gated model surfaced as a bare 404 that looked like a missing route.
+    // Name it as the upstream failure it is, with Gemini's message for the client to show.
+    console.error('Notes translation failed:', error);
+    return res.status(502).json({
+      ok: false,
+      error: `Gemini (${geminiProvider.defaultModel}): ${error instanceof Error ? error.message : String(error)}`,
+    });
+  }
   return res.json({
     ok: true,
     results
