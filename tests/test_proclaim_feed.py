@@ -296,35 +296,6 @@ def test_update_session_reads_date_given_once_per_presentation():
     assert feed.db.get_presentation.call_count == 1
 
 
-def test_existing_translation_screen_idx_cached_per_presentation():
-    """The translation-screen index is computed once per presentation, reused per item."""
-    feed = make_feed()
-    feed._presentation_id = "pres-1"
-    feed.db.get_presentation = mock.MagicMock(return_value={"content": {"VirtualScreens": "[]"}})
-
-    with mock.patch.object(pf, "get_translation_screen_idx", return_value=2) as gti, \
-         mock.patch.object(pf, "existing_translation_text", side_effect=lambda db, item, idx: f"{item}:{idx}"):
-        assert feed._existing_translation_for("i1") == "i1:2"
-        assert feed._existing_translation_for("i2") == "i2:2"
-
-    assert gti.call_count == 1
-    assert feed.db.get_presentation.call_count == 1
-
-
-def test_existing_translation_stamped_on_feed_item():
-    """_to_feed_item pulls the item's existing translation onto the FeedItem."""
-    feed = make_feed()
-    feed._presentation_id = "pres-1"
-    feed.db.get_presentation = mock.MagicMock(return_value={"content": {"VirtualScreens": "[]"}})
-
-    with mock.patch.object(pf, "get_translation_screen_idx", return_value=1), \
-         mock.patch.object(pf, "existing_translation_text", return_value="Bonjou"):
-        item = feed._to_feed_item(ServiceItemWithSlides("i1", "Song", ["Hello"], "Content"))
-
-    assert item.existing_translation == "Bonjou"
-    assert item.slides_hash
-
-
 def test_parse_date_given_variants():
     """DateGiven parsing accepts plain dates (and a stray time), rejects junk."""
     parse = ProclaimFeed._parse_date_given
@@ -337,7 +308,7 @@ def test_parse_date_given_variants():
 
 
 def test_reset_clears_caches():
-    """reset() drops parsed items, revisions, order, session, and screen-idx caches."""
+    """reset() drops parsed items, revisions, order, and session caches."""
     feed = make_feed()
     feed._items = {"i1": object()}
     feed._item_revisions = {"i1": "r"}
@@ -345,7 +316,6 @@ def test_reset_clears_caches():
     feed._awaiting = {"i1": (0, 0, 5.0)}
     feed._order = ["i1"]
     feed._session_pres_id = "pres-1"
-    feed._translation_screen_idx = 3
 
     feed.reset()
 
@@ -355,4 +325,3 @@ def test_reset_clears_caches():
     assert feed._awaiting == {}
     assert feed._order == []
     assert feed._session_pres_id is None
-    assert feed._translation_screen_idx is None

@@ -71,7 +71,7 @@ reads them, which is where they stay correct.
   offers, in order; served to the client via `/api/config`. Destinations are derived from
   capabilities in [src/siteLanguages.ts](src/siteLanguages.ts), and an unservable code stops
   the boot. See [docs/LANDING_PAGE.md](docs/LANDING_PAGE.md).
-- *Storage paths* (`SLIDE_LIBRARY_PATH`) — the reviewed-translation library; defaults inside
+- *Storage paths* (`SLIDE_LIBRARY_PATH`) — the slide-translation library; defaults inside
   the audio-cache dir so it rides the existing Docker volume.
 - *Telemetry* (`VITE_PUBLIC_POSTHOG_KEY`, `VITE_PUBLIC_POSTHOG_HOST`) — genuinely optional.
   With no key the client is constructed with the SDK's own `disabled` switch and the server
@@ -497,7 +497,6 @@ The viewer shows:
 
 - **Real-time updates**: No browser polling needed - updates instantly via Yjs
 - **Intelligent parsing**: Handles song sections, custom order sequences, Bible passages
-- **Translation support**: Extracts slides from translation screens (French, Haitian)
 - **Skipped items**: Shows blank for image slideshows and certain slide types
 - **Error reporting**: PostHog exception capture via env vars injected at install time
 

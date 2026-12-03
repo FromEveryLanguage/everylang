@@ -21,7 +21,7 @@ import { slidesHash } from './slideConversationStore.ts';
 import { slideTranslationKey } from './src/slideTranslation.ts';
 
 function item(itemId: string, slides: string[], itemKind = 'Content'): FeedItem {
-  return { itemId, title: itemId.toUpperCase(), slides, itemKind, slidesHash: slidesHash(slides), existingTranslation: null };
+  return { itemId, title: itemId.toUpperCase(), slides, itemKind, slidesHash: slidesHash(slides) };
 }
 
 function snap(overrides: Partial<FeedSnapshot> = {}): FeedSnapshot {
@@ -120,6 +120,14 @@ describe('parseSnapshot', () => {
     expect(parseSnapshot({})).toBeNull();
     expect(parseSnapshot(null)).toBeNull();
   });
+
+  it('accepts and drops fields an older Proclaim service still sends', () => {
+    // Installed services only pick up a release when restarted; until then they post
+    // `existingTranslation` (the retired French/Haitian screen). It must not be refused.
+    const legacy = JSON.parse(JSON.stringify(snap()));
+    legacy.items.a.existingTranslation = 'Un';
+    expect(parseSnapshot(legacy)).toEqual(snap());
+  });
 });
 
 describe('storeTranslations', () => {
@@ -214,14 +222,6 @@ describe('TranslateAhead', () => {
     await first;
     expect(maxInFlight).toBe(1);
     expect(translate.mock.calls.map(([p]) => p.itemId)).toEqual(['a', 'c']);
-  });
-
-  it('forwards the existing translation as grounding', async () => {
-    const doc = new Y.Doc();
-    const translate = vi.fn(echo);
-    const grounded = { ...item('a', ['One']), existingTranslation: 'Un' };
-    await new TranslateAhead(doc, 'doc-x', ['French'], translate).offer(snap({ order: ['a'], items: { a: grounded } }));
-    expect(translate.mock.calls[0][0].existingTranslation).toBe('Un');
   });
 
   it('reports a throwing translator and keeps going', async () => {

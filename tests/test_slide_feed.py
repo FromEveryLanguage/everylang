@@ -20,8 +20,8 @@ def make_snapshot(**overrides) -> FeedSnapshot:
         session=SessionInfo(presentation_id='pres-1', session_date=date(2030, 1, 15)),
         order=['i1', 'i2'],
         items={
-            'i1': FeedItem('i1', 'Call to Worship', ['A', 'B'], 'Content', 'h1', 'Bonjou'),
-            'i2': FeedItem('i2', 'Song', ['C'], 'SongLyrics', 'h2', None),
+            'i1': FeedItem('i1', 'Call to Worship', ['A', 'B'], 'Content', 'h1'),
+            'i2': FeedItem('i2', 'Song', ['C'], 'SongLyrics', 'h2'),
         },
         active_item_id='i1',
         active_slide_index=1,
@@ -51,12 +51,6 @@ def test_off_air_snapshot_round_trips():
     """An off-air snapshot (no session, empty order) also round-trips."""
     snap = FeedSnapshot(on_air=False, session=None)
     assert FeedSnapshot.from_json(snap.to_json()) == snap
-
-
-def test_feed_item_defaults_existing_translation_none():
-    item = FeedItem('i', 't', ['s'], 'Content', 'h')
-    assert item.existing_translation is None
-    assert FeedItem.from_json(item.to_json()) == item
 
 
 def test_proclaim_feed_conforms_to_protocol_structurally():

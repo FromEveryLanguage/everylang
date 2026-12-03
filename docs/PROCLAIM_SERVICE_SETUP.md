@@ -21,7 +21,7 @@ The install script automatically generates the plist from a template with your c
 ### Run the installer
 
 ```bash
-bash install_proclaim_service.sh --server-url=https://notelate.com
+bash install_proclaim_service.sh --server-url=https://ncf.fromeverylanguage.com
 ```
 
 That's it! The installer will:
@@ -36,7 +36,7 @@ Options:
 
 | Flag | Meaning |
 |---|---|
-| `--server-url=<url>` | The app server snapshots are POSTed to — not Y-Sweet (default `https://notelate.com`) |
+| `--server-url=<url>` | The app server snapshots are POSTed to — not Y-Sweet (default `https://ncf.fromeverylanguage.com`) |
 | `--branch=<branch>` | Release branch to track (default `proclaim-stable`) |
 | `--write-key=<key>` | Shared key authorizing this machine's writes (see below). Omit on a reinstall to keep the installed key |
 | `--no-auto-update` | Install without the pull-on-launch update; runs whatever is checked out |
@@ -48,7 +48,7 @@ per-device key ([WRITE_KEYS.md](WRITE_KEYS.md)). Give this machine its key at
 install time:
 
 ```bash
-bash install_proclaim_service.sh --server-url=https://notelate.com --write-key=THEKEY
+bash install_proclaim_service.sh --server-url=https://ncf.fromeverylanguage.com --write-key=THEKEY
 ```
 
 It is stored in the plist as `PROCLAIM_WRITE_KEY`, and is never fetched from the server

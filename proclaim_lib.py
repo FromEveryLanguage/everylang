@@ -5,7 +5,6 @@ Provides:
 - Database discovery and access (PresentationManager.db)
 - Rich text XML decoding
 - Slide/section parsing and ordering
-- Translation screen detection
 - Service item parsing
 """
 
@@ -19,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-# Main/original-language content keys per item kind (the non-translation screen).
+# Main/original-language content keys per item kind.
 MAIN_CONTENT_KEYS = {
     'SongLyrics': '_richtextfield:Lyrics',
     'Content': '_richtextfield:Main Content',
@@ -223,42 +222,6 @@ def get_slides_in_order(slide_sections: Dict[Optional[str], List[str]], order_st
     return slides
 
 
-def get_translation_screen_idx(presentation_content: dict) -> Optional[int]:
-    """Get the index of the translation screen from VirtualScreens."""
-    virtual_screens = json.loads(presentation_content.get('VirtualScreens') or '[]')
-    slide_screens = [s for s in virtual_screens if s['outputKind'] in ['Slides', 'SlidesAlternateContent']]
-
-    for idx, screen in enumerate(slide_screens):
-        if any(lang in screen['name'] for lang in ['French', 'Haitian']):
-            return idx
-
-    return None
-
-
-def get_slide_screen_indices(presentation_content: dict) -> tuple:
-    """Get greenscreen and translation screen indices.
-
-    Returns (greenscreen_idx_or_None, translation_idx).
-    Raises ValueError if translation screen count != 1.
-    """
-    virtual_screens = json.loads(presentation_content.get('VirtualScreens') or '[]')
-    slide_screens = [s for s in virtual_screens if s['outputKind'] in ['Slides', 'SlidesAlternateContent']]
-
-    greenscreen_idx = next(
-        (i for i, screen in enumerate(slide_screens) if screen['name'] == 'Green Screen'),
-        None
-    )
-
-    translation_indices = [
-        i for i, screen in enumerate(slide_screens)
-        if any(lang in screen['name'] for lang in ['French', 'Haitian'])
-    ]
-    if len(translation_indices) != 1:
-        raise ValueError(f"Expected one translation screen, found {len(translation_indices)}")
-
-    return greenscreen_idx, translation_indices[0]
-
-
 class ProclaimDB:
     """Access layer for the Proclaim PresentationManager database."""
 
@@ -357,49 +320,8 @@ def _slides_from_source_xml(item_kind: str, content: dict, source_xml: str) -> L
     return split_into_slides(source_text)
 
 
-def parse_item_translation(
-    db: ProclaimDB,
-    item_id: str,
-    translation_screen_idx: int,
-) -> Optional[ServiceItemWithSlides]:
-    """Extract translated slides for any item type."""
-    service_item = db.get_service_item(item_id.replace('-', ''))
-    if not service_item:
-        logger.warning(f"Service item {item_id} not found")
-        return None
-
-    content = json.loads(service_item['Content'])
-    item_kind = service_item.get('ServiceItemKind') or 'Unknown'
-    item_title = service_item.get('Title') or 'Unknown'
-
-    if is_blank_item(item_kind, item_title):
-        logger.info(f"Showing blank item: {item_title}")
-        return ServiceItemWithSlides(itemId=item_id, title=item_title, slides=[''], itemKind=item_kind)
-
-    translation_key = f'slideOutput:{translation_screen_idx-1}:RichTextXml'
-
-    # Try translation first, fall back to main content
-    if translation_key in content:
-        source_xml = content[translation_key]
-    else:
-        fallback_key = MAIN_CONTENT_KEYS.get(item_kind)
-        if fallback_key and fallback_key in content:
-            logger.warning(f"No translation for {item_id}, falling back to main content")
-            source_xml = content[fallback_key]
-        else:
-            logger.warning(f"No translation or main content found for {item_id}")
-            return None
-
-    slides = _slides_from_source_xml(item_kind, content, source_xml)
-    return ServiceItemWithSlides(itemId=item_id, title=item_title, slides=slides, itemKind=item_kind)
-
-
 def parse_item_original(db: ProclaimDB, item_id: str) -> Optional[ServiceItemWithSlides]:
-    """Extract the original/main-language slides for an item (the source for translation).
-
-    Unlike ``parse_item_translation``, this always reads the Main screen content, so
-    the slides are the original-language text the LLM/library translate *from*.
-    """
+    """Extract the original/main-language slides for an item (the source for translation)."""
     service_item = db.get_service_item(item_id.replace('-', ''))
     if not service_item:
         logger.warning(f"Service item {item_id} not found")
@@ -445,37 +367,6 @@ def slide_translation_key(language: str, slide_text: str) -> str:
     return f"{language}:{normalize_slide_text(slide_text)}"
 
 
-def existing_translation_text(
-    db: ProclaimDB,
-    item_id: str,
-    translation_screen_idx: int,
-) -> Optional[str]:
-    """Return the decoded text of an item's existing translation screen, or None.
-
-    Unlike ``parse_item_translation`` this does NOT fall back to the Main screen: if the
-    item has no translation-screen field we return None (so we never feed the original
-    language back as a "translation" reference). The text is returned joined, unsegmented
-    — the LLM re-aligns it to the source slides.
-    """
-    service_item = db.get_service_item(item_id.replace('-', ''))
-    if not service_item:
-        return None
-
-    content = json.loads(service_item['Content'])
-    item_kind = service_item.get('ServiceItemKind') or 'Unknown'
-    item_title = service_item.get('Title') or 'Unknown'
-    if is_blank_item(item_kind, item_title):
-        return None
-
-    translation_key = f'slideOutput:{translation_screen_idx-1}:RichTextXml'
-    if translation_key not in content:
-        return None
-
-    slides = _slides_from_source_xml(item_kind, content, content[translation_key])
-    text = '\n\n'.join(slide for slide in slides if slide.strip())
-    return text or None
-
-
 def slides_hash(slides: List[str]) -> str:
     """Stable content hash of an item's slides, for detecting changes underneath us."""
     digest = hashlib.sha256()
@@ -506,20 +397,3 @@ def service_item_signatures(onair_presentation: dict) -> List[Dict[str, Any]]:
             'max_revision': max(numeric) if numeric else None,
         })
     return items
-
-
-def build_seed_pairs(
-    original_slides: List[str],
-    translation_slides: List[str],
-) -> Optional[List[Tuple[str, str]]]:
-    """Align an item's original and existing-translation slides into pairs to seed the
-    reviewed library, or None when they can't be aligned 1:1 (different slide counts).
-    """
-    if not original_slides or len(original_slides) != len(translation_slides):
-        return None
-    pairs = [
-        (orig.strip(), trans.strip())
-        for orig, trans in zip(original_slides, translation_slides)
-        if orig.strip() and trans.strip()
-    ]
-    return pairs or None
