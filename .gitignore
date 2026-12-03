@@ -24,3 +24,6 @@ presentation.json
 
 /doc-dumps
 /ysweet_data
+
+# Model-evaluation data and outputs (scripts/model-eval): session content, not for the repo
+/.model-eval

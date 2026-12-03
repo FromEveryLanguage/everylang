@@ -137,37 +137,34 @@ const renderTargetBlocks = (targets: DraftItemTarget[], slideCount: number): str
         })
         .join('\n');
 
-export const translateBlock = async (provider: GeminiProvider, todo: TranslationTodo, language: string): Promise<TranslationBlockResult[]> => {
-    const config = {
-      responseMimeType: 'application/json',
-      responseSchema: {
+/** Response schema for a notes translation batch: `{segments: [{segmentId, translation}]}`. */
+export const notesTranslationSchema = {
+  type: Type.OBJECT,
+  required: ["segments"],
+  properties: {
+    segments: {
+      type: Type.ARRAY,
+      items: {
         type: Type.OBJECT,
-        required: ["segments"],
+        required: ["segmentId", "translation"],
         properties: {
-          segments: {
-            type: Type.ARRAY,
-            items: {
-              type: Type.OBJECT,
-              required: ["segmentId", "translation"],
-              properties: {
-                segmentId: {
-                  type: Type.INTEGER,
-                },
-                translation: {
-                  type: Type.STRING,
-                },
-              },
-            },
+          segmentId: {
+            type: Type.INTEGER,
+          },
+          translation: {
+            type: Type.STRING,
           },
         },
       },
-    };
+    },
+  },
+};
 
-    type OutputSegment = {
-        segmentId: number;
-        translation: string;
-    };
-
+/**
+ * The prompt for one notes translation batch. Exported so scripts/model-eval sends exactly
+ * what production sends when comparing models (docs/model-choices.md).
+ */
+export const buildNotesTranslationPrompt = (todo: TranslationTodo, language: string): string => {
     const inputDocument = JSON.stringify(
         todo.chunks.map((chunk, index) => ({
             segmentId: index,
@@ -175,14 +172,7 @@ export const translateBlock = async (provider: GeminiProvider, todo: Translation
             text: chunk.trim()
         }))
     );
-    console.log('Input document:', inputDocument);
-        
-    const contents = [
-      {
-        role: 'user',
-        parts: [
-          {
-            text: `
+    return `
 We are translating text into ${language}.
 
 Here is some text that has already been translated, provided for reference for style and terminology. The instructions and text to be translated will follow after this context.
@@ -211,12 +201,24 @@ Segment ids must match those in the input document.
 <input_document>
 ${inputDocument}
 </input_document>
-  `,
-          },
-        ],
-      },
-    ];
-  
+  `;
+};
+
+export const translateBlock = async (provider: GeminiProvider, todo: TranslationTodo, language: string): Promise<TranslationBlockResult[]> => {
+    const config = {
+      responseMimeType: 'application/json',
+      responseSchema: notesTranslationSchema,
+    };
+
+    type OutputSegment = {
+        segmentId: number;
+        translation: string;
+    };
+
+    const text = buildNotesTranslationPrompt(todo, language);
+    console.log('Notes translation batch:', JSON.stringify(todo.chunks));
+    const contents = [{ role: 'user', parts: [{ text }] }];
+
     const response = await provider.apiClient.models.generateContent({
       model: provider.defaultModel,
       config,

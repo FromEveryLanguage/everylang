@@ -23,6 +23,9 @@ Short, surfaced-not-comprehensive documentation. Coding agents can grep; humans 
 - [LIVE_AUDIO_CALIBRATION.md](LIVE_AUDIO_CALIBRATION.md) — setting the live-audio level bars
   (silence gating, pause bar) for a new sound board: one service, one report, and how to read
   the `/status` level chart. **Do this for every new deployment or board.**
+- [model-choices.md](model-choices.md) — the dated record of which LLM each path uses and
+  the evaluation behind it (test set, blind scores, cost). **Read before swapping a model**,
+  and add an entry when you re-evaluate; [scripts/model-eval/](../scripts/model-eval/) reruns it.
 - [OBSERVABILITY.md](OBSERVABILITY.md) — what to observe about the live-audio backend
   (status/liveness) and where to pull it from: PostHog events, in-process state, LiveKit, Yjs.
 - [live-audio-journal.md](live-audio-journal.md) — the dated record for live audio: what

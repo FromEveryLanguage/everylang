@@ -7,7 +7,8 @@ import reactRefresh from 'eslint-plugin-react-refresh'
 import tseslint from 'typescript-eslint'
 
 export default tseslint.config(
-  { ignores: ['dist', 'macos-audio-feeder/.build'] },
+  // scripts/model-eval: one-off tsx harnesses run by hand (docs/model-choices.md), in no tsconfig project.
+  { ignores: ['dist', 'macos-audio-feeder/.build', 'scripts/model-eval'] },
   {
     extends: [
       js.configs.recommended,

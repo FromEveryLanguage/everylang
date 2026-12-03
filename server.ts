@@ -98,7 +98,9 @@ const phClient = new PostHog(posthogKey ?? '', {
 
 const geminiProvider = new GeminiProvider({
   apiKey: getEnvOrCrash('GEMINI_API_KEY'),
-  defaultModel: "gemini-2.5-flash-lite",
+  // Notes translation (the incremental, as-you-type path). Chosen by a blind comparison on
+  // past services' notes; see docs/model-choices.md before changing it.
+  defaultModel: "gemini-3.1-flash-lite",
   maxTokens: 8192,
   posthog: phClient
 });
