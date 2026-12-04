@@ -48,10 +48,12 @@ reads them, which is where they stay correct.
   whole live-audio subsystem is off unless all three are set**, and the `listen-*` / `broadcast`
   panes are disabled with it. The rest of the app runs fine without them, which is why a
   missing translator bot is so often just an unconfigured environment.
-- *Live-audio behavior* (`LIVE_AUDIO_SOURCE_LANGUAGE`, `LIVE_AUDIO_SILENCE_THRESHOLD_DBFS`) —
-  the fallback spoken language when a broadcaster declares none, and the dBFS voice bar for
+- *Live-audio behavior* (`LIVE_AUDIO_SOURCE_LANGUAGE`, `LIVE_AUDIO_SILENCE_THRESHOLD_DBFS`,
+  `LIVE_AUDIO_PAUSE_DBFS`) —
+  the fallback spoken language when a broadcaster declares none, the dBFS voice bar for
   the cost path (unset = no suspending at all; mind the sign, dBFS is negative, so `0` gates
-  hardest). See [src/liveAudioConfig.ts](src/liveAudioConfig.ts) and
+  hardest), and the pause bar that session swaps wait for. Both depend on the sound board;
+  set them from the levels `/status` charts. See [src/liveAudioConfig.ts](src/liveAudioConfig.ts) and
   [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md).
 - *The current session* (`SESSION_TIMEZONE`, `SESSION_REGISTRY_PATH`) — the congregation's IANA
   zone, which the server reckons session dates and the pin expiry on. A container's zone is
@@ -69,7 +71,7 @@ reads them, which is where they stay correct.
   offers, in order; served to the client via `/api/config`. Destinations are derived from
   capabilities in [src/siteLanguages.ts](src/siteLanguages.ts), and an unservable code stops
   the boot. See [docs/LANDING_PAGE.md](docs/LANDING_PAGE.md).
-- *Storage paths* (`SLIDE_LIBRARY_PATH`) — the reviewed-translation library; defaults inside
+- *Storage paths* (`SLIDE_LIBRARY_PATH`) — the slide-translation library; defaults inside
   the audio-cache dir so it rides the existing Docker volume.
 - *Telemetry* (`VITE_PUBLIC_POSTHOG_KEY`, `VITE_PUBLIC_POSTHOG_HOST`) — genuinely optional.
   With no key the client is constructed with the SDK's own `disabled` switch and the server
@@ -261,6 +263,8 @@ The app uses **Yjs** for real-time collaborative state management:
      have a `liveTranscript-{code}` Y.Text instead)
    - `liveAudioConfig` (Y.Map): `sourceLanguage` — which of those codes is the speaker's own
      words rather than a translation ([src/liveAudioConfig.ts](src/liveAudioConfig.ts))
+   - `liveAudioInputLevels` (Y.Array): once-a-minute sound-board level summaries from the
+     primary bridge, charted on `/status` ([src/liveAudioLevels.ts](src/liveAudioLevels.ts))
    - `slideConversations` (Y.Map), `status` (Y.Map): the slide Q&A panel, and per-service status
      reporting (e.g. the Proclaim service's `proclaimService` entry)
 
@@ -489,7 +493,6 @@ The viewer shows:
 
 - **Real-time updates**: No browser polling needed - updates instantly via Yjs
 - **Intelligent parsing**: Handles song sections, custom order sequences, Bible passages
-- **Translation support**: Extracts slides from translation screens (French, Haitian)
 - **Skipped items**: Shows blank for image slideshows and certain slide types
 - **Error reporting**: PostHog exception capture via env vars injected at install time
 
@@ -628,6 +631,9 @@ has the longer version and the evidence behind it.
 
 ### Live Audio (LiveKit + Gemini Live)
 Lazily imported in [App.tsx](src/App.tsx) so the LiveKit SDK stays out of the main bundle.
+[docs/live-audio-journal.md](docs/live-audio-journal.md) is the dated record of what services
+have taught us here; read it before changing the bridge, and add to it rather than writing
+incident history into comments.
 - [ListenViewer.tsx](src/ListenViewer.tsx) - Listener pane: opt-in audio, translator-bot lifecycle, status light
 - [BroadcastControl.tsx](src/BroadcastControl.tsx) - Speaker pane: mic publishing, level meter, listener dashboard
 - [LiveTranscript.tsx](src/LiveTranscript.tsx) - Transcript for one language code, read from Yjs (no LiveKit dependency)

@@ -102,7 +102,7 @@ uninstall() {
 }
 
 # Parse arguments
-SERVER_URL="https://notelate.com"
+SERVER_URL="https://ncf.fromeverylanguage.com"
 POSTHOG_KEY=""
 POSTHOG_HOST=""
 # Release channel the launch wrapper tracks. Promotion is deliberate:

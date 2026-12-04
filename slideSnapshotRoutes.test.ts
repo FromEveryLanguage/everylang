@@ -36,7 +36,7 @@ beforeEach(async () => {
   docs = new Map();
   translate = vi.fn<TranslateItemFn>(async ({ slides }) =>
     Object.fromEntries(
-      LANGS.map((l) => [l, slides.map((s) => ({ text: `${l}:${s}`, status: 'auto' as const, provenance: 'llm' as const }))]),
+      LANGS.map((l) => [l, slides.map((s) => ({ text: `${l}:${s}`, provenance: 'llm' as const }))]),
     ),
   );
 });
@@ -96,7 +96,7 @@ const onAir = (overrides: Partial<FeedSnapshot> = {}): FeedSnapshot => ({
   onAir: true,
   session: { presentationId: 'p', sessionDate: null },
   order: ['a'],
-  items: { a: { itemId: 'a', title: 'A', slides: ['Hello'], itemKind: 'Content', slidesHash: 'h1', existingTranslation: null } },
+  items: { a: { itemId: 'a', title: 'A', slides: ['Hello'], itemKind: 'Content', slidesHash: 'h1' } },
   activeItemId: 'a',
   activeSlideIndex: 0,
   seq: 1,
@@ -151,7 +151,7 @@ describe('POST /api/proclaim/snapshot', () => {
 
   it('follows the sender that went on air most recently; the other is heard but not applied', async () => {
     const base = await serve();
-    const other = { a: { itemId: 'a', title: 'Other', slides: ['Hi'], itemKind: 'Content', slidesHash: 'h2', existingTranslation: null } };
+    const other = { a: { itemId: 'a', title: 'Other', slides: ['Hi'], itemKind: 'Content', slidesHash: 'h2' } };
     const booth = await post(base, { snapshot: onAir(), onAirSince: '2026-10-04T14:00:00Z', service: { host: 'mac' } }, BOOTH_KEY);
     expect(booth.body).toMatchObject({ active: true, applied: true, followed: 'booth@mac' });
 
@@ -193,7 +193,7 @@ describe('POST /api/proclaim/snapshot', () => {
     const base = await serve();
     const service = { host: 'mac', instance: 'run-1' };
     await post(base, { snapshot: onAir({ seq: 5, activeSlideIndex: 0 }), service });
-    const late = await post(base, { snapshot: onAir({ seq: 4, items: { a: { itemId: 'a', title: 'Old', slides: ['x'], itemKind: 'Content', slidesHash: 'h0', existingTranslation: null } } }), service });
+    const late = await post(base, { snapshot: onAir({ seq: 4, items: { a: { itemId: 'a', title: 'Old', slides: ['x'], itemKind: 'Content', slidesHash: 'h0' } } }), service });
     expect(late.body).toMatchObject({ applied: false });
     // A restart (new instance) starts its count over and is applied.
     const restarted = await post(base, { snapshot: onAir({ seq: 1 }), service: { ...service, instance: 'run-2' } });

@@ -32,7 +32,7 @@ import { buildSessionExport, renderSessionHtml, sessionExportFilename } from './
 import { AccessToken } from 'livekit-server-sdk';
 import { SimulateScenarioKind } from '@livekit/rtc-node';
 import TranslationSessionManager, { SPEAKS_ATTRIBUTE } from './live-audio/translation-session-manager.ts';
-import { parseSilenceThresholdDbfs } from './live-audio/translation-bridge.ts';
+import { parsePauseDbfs, parseSilenceThresholdDbfs } from './live-audio/translation-bridge.ts';
 import { normalizeSourceLanguage } from './src/liveAudioConfig.ts';
 import { DEFAULT_SITE_LANGUAGES, parseSiteLanguages } from './src/siteLanguages.ts';
 import { connectServerDoc } from './serverDoc.ts';
@@ -141,7 +141,7 @@ const AUDIO_CACHE_DIR = 'audio-cache';
 // Ensure audio cache directory exists
 await fs.mkdir(AUDIO_CACHE_DIR, { recursive: true });
 
-// Persistent reviewed-translation library. Defaults into the audio-cache dir so it
+// Persistent slide-translation library. Defaults into the audio-cache dir so it
 // rides along with the existing Docker volume; override with SLIDE_LIBRARY_PATH.
 const SLIDE_LIBRARY_PATH =
   process.env.SLIDE_LIBRARY_PATH || path.join(AUDIO_CACHE_DIR, 'slide-library.json');
@@ -228,12 +228,23 @@ function recordBibleLookup(call: BibleToolCall, conversationId: string, docId: s
 const writeAuthConfig = resolveWriteAuthConfig(process.env);
 for (const notice of writeAuthConfig.notices) console.log(notice);
 
+// The (route, key) pairs already logged as ok. A key that works keeps working, so after
+// its first success the line says nothing new — and the Proclaim heartbeat alone was
+// ~6,600 of them a month, burying the refusals this log exists to show.
+const writeAuthOkLogged = new Set<string>();
+
 const writeAuth = new WriteAuth(writeAuthConfig, (audit) => {
-  // Log every outcome, and mirror it to PostHog so the observe week can be read as a
-  // chart ("is the Proclaim service presenting a key yet?") rather than by grepping.
+  // Log every refusal (and each key's first success per route), and mirror every
+  // outcome to PostHog so the observe week can be read as a chart ("is the Proclaim
+  // service presenting a key yet?") rather than by grepping.
   const line = formatAudit(audit);
-  if (audit.status === 'ok') console.log(line);
-  else console.warn(line);
+  if (audit.status === 'ok') {
+    const seen = `${audit.route} ${audit.label}`;
+    if (!writeAuthOkLogged.has(seen)) {
+      writeAuthOkLogged.add(seen);
+      console.log(`${line} (first ok for this key here; later ones not logged)`);
+    }
+  } else console.warn(line);
   phClient.capture({
     distinctId: auditDistinctId(audit),
     event: 'write_auth_check',
@@ -411,13 +422,12 @@ app.use(
     writeAuth,
     getDoc: (docId) => slideConversations.getDoc(docId),
     languages: SLIDE_TRANSLATION_LANGUAGES,
-    translate: async ({ slides, itemTitle, itemId, existingTranslation, docId }) => {
+    translate: async ({ slides, itemTitle, itemId, docId }) => {
       try {
         const { translations } = await draftItem({
           slides,
           languages: SLIDE_TRANSLATION_LANGUAGES,
           docId,
-          existingTranslation: existingTranslation ?? undefined,
           itemTitle: itemTitle && itemTitle !== 'Unknown' ? itemTitle : undefined,
           itemId,
           source: 'translateAhead',
@@ -465,6 +475,10 @@ function getLiveKitConfig(): { url: string; apiKey: string; apiSecret: string } 
 // which bridges exist, only what an existing one does while nobody is speaking.
 const SILENCE_THRESHOLD_DBFS = parseSilenceThresholdDbfs(process.env.LIVE_AUDIO_SILENCE_THRESHOLD_DBFS);
 
+// The level a gap between words falls below, which session swaps wait for. Depends on
+// the sound board; the default and how it was measured are at PAUSE_DBFS.
+const PAUSE_BAR_DBFS = parsePauseDbfs(process.env.LIVE_AUDIO_PAUSE_DBFS);
+
 // What a session is assumed to be spoken in when its broadcaster doesn't declare a
 // language — an older client, or the unattended macOS audio feeder, which publishes as
 // organizer with no UI to ask. Browsers say so per session (see src/liveAudioConfig.ts);
@@ -481,13 +495,14 @@ const DEFAULT_SOURCE_LANGUAGE_ENV = normalizeSourceLanguage(process.env.LIVE_AUD
       livekit: lk,
       telemetry: phClient,
       silenceThresholdDbfs: SILENCE_THRESHOLD_DBFS,
+      pauseDbfs: PAUSE_BAR_DBFS,
       defaultSourceLanguage: DEFAULT_SOURCE_LANGUAGE_ENV,
     });
     console.log(`[server] Live-audio default spoken language: ${DEFAULT_SOURCE_LANGUAGE_ENV}`);
     console.log(
       `[server] Live-audio silence gating (cost path): ${
         Number.isFinite(SILENCE_THRESHOLD_DBFS) ? `${SILENCE_THRESHOLD_DBFS} dBFS` : 'disabled'
-      }`
+      }; pause bar ${PAUSE_BAR_DBFS} dBFS`
     );
   }
 }
@@ -626,13 +641,18 @@ app.get('/api/livekit/translate/status', (req, res) => {
 // means running a whole service and hoping. With it, the check takes seconds:
 //
 //   curl -X POST localhost:8000/api/livekit/translate/simulate \
-//     -H 'content-type: application/json' \
+//     -H 'content-type: application/json' -H "x-write-key: $WRITE_KEY" \
 //     -d '{"sessionId":"doc-2026-07-13","scenario":"fullReconnect"}'
 //
+// `"scenario":"geminiGoAway"` (optional `"timeLeftS"`) instead fakes Gemini's ~9-minute
+// session warning, to watch a swap land on a pause and the old session drain.
+//
 // …then confirm translation audio keeps flowing and `organizer_audio_reconciled` fires with
-// trigger "reconnected". See docs/live-audio-resilience.md.
+// trigger "reconnected". See docs/live-audio-journal.md.
 //
 // Chaos endpoint: refuses to run in production, since it deliberately breaks a live room.
+// Also behind a write key (`requireWriteKey`), so it follows WRITE_AUTH_MODE: in `observe`
+// mode a missing key is logged, not refused.
 const SIMULATE_SCENARIOS: Record<string, SimulateScenarioKind> = {
   fullReconnect: SimulateScenarioKind.SIMULATE_FULL_RECONNECT,
   signalReconnect: SimulateScenarioKind.SIMULATE_SIGNAL_RECONNECT,
@@ -641,7 +661,7 @@ const SIMULATE_SCENARIOS: Record<string, SimulateScenarioKind> = {
   serverLeave: SimulateScenarioKind.SIMULATE_SERVER_LEAVE,
 };
 
-app.post('/api/livekit/translate/simulate', async (req, res) => {
+app.post('/api/livekit/translate/simulate', requireWriteKey('/api/livekit/translate/simulate'), async (req, res) => {
   try {
     if (process.env.NODE_ENV === 'production' && process.env.ALLOW_CHAOS_ENDPOINT !== '1') {
       return res.status(403).json({ error: 'Chaos endpoint disabled in production' });
@@ -652,15 +672,29 @@ app.post('/api/livekit/translate/simulate', async (req, res) => {
     const scenario = (req.body?.scenario as string | undefined) ?? 'fullReconnect';
     if (!sessionId) return res.status(400).json({ error: 'Missing sessionId' });
 
+    const manager = TranslationSessionManager.getInstance();
+
+    // Not a LiveKit scenario: a synthetic Gemini goAway, so the session-swap path can
+    // be exercised on demand instead of nine minutes into a session. Optional
+    // `timeLeftS` (default 50, what Gemini actually sends) sets the deadline.
+    if (scenario === 'geminiGoAway') {
+      const timeLeftS = Number(req.body?.timeLeftS ?? 50);
+      const languages = manager.simulateGoAway(sessionId, timeLeftS * 1000);
+      if (languages.length === 0) {
+        return res.status(404).json({ error: `No active translator bridges for ${sessionId}` });
+      }
+      console.warn(`[chaos] Simulated Gemini goAway (${timeLeftS}s) on ${sessionId} for: ${languages.join(', ')}`);
+      return res.json({ success: true, scenario, languages });
+    }
+
     const kind = SIMULATE_SCENARIOS[scenario];
     if (kind === undefined) {
       return res.status(400).json({
         error: `Unknown scenario '${scenario}'`,
-        available: Object.keys(SIMULATE_SCENARIOS),
+        available: [...Object.keys(SIMULATE_SCENARIOS), 'geminiGoAway'],
       });
     }
 
-    const manager = TranslationSessionManager.getInstance();
     const languages = await manager.simulateScenario(sessionId, kind);
     if (languages.length === 0) {
       return res.status(404).json({ error: `No active translator bridges for ${sessionId}` });
@@ -691,15 +725,15 @@ app.post('/api/requestTranslatedBlocks', requireWriteKey('/api/requestTranslated
   });
 });
 
-// --- Slide translation library (persistent reviewed tier) ---
+// --- Slide translation library (what reviewers saved; persists across services) ---
 
-// List all reviewed entries.
+// List all saved entries.
 app.get('/api/slideLibrary', (_req, res) => {
   return res.json({ ok: true, entries: slideLibrary.list() });
 });
 
-// Batch lookup of reviewed entries for one language. Body: { language, texts: string[] }.
-// Returns entries[] aligned with texts (null where there is no reviewed entry).
+// Batch lookup of saved entries for one language. Body: { language, texts: string[] }.
+// Returns entries[] aligned with texts (null where there is no saved entry).
 app.post('/api/slideLibrary/lookup', (req, res) => {
   const language = req.body?.language as string | undefined;
   const texts = (req.body?.texts as string[]) ?? [];
@@ -710,7 +744,7 @@ app.post('/api/slideLibrary/lookup', (req, res) => {
   return res.json({ ok: true, entries });
 });
 
-// Upsert a reviewed translation. Body: { language, sourceText, text, provenance? }.
+// Upsert a saved translation. Body: { language, sourceText, text, provenance? }.
 // Writes to the persistent library on disk, so unlike the lookups above it needs a key.
 app.post('/api/slideLibrary', requireWriteKey('/api/slideLibrary'), async (req, res) => {
   const { language, sourceText, text, provenance } = req.body ?? {};
@@ -722,15 +756,13 @@ app.post('/api/slideLibrary', requireWriteKey('/api/slideLibrary'), async (req, 
 });
 
 /**
- * Translate a whole service item, reusing reviewed library entries and filling the rest with
+ * Translate a whole service item, reusing saved library entries and filling the rest with
  * one strong-model call for all languages at once, and record the agent conversation in the
  * session doc for the review screen. Shared by `/api/translateItem` (the review screen's
  * "draft") and the server's own translate-ahead worker for the Proclaim feed.
  *
  * `reference` is a free-text dump (possibly multilingual, arbitrarily segmented) the model
- * uses where it covers a target language. `existingTranslation` is the presentation
- * software's own translation — grounding the model can keep where good and correct where
- * not. `itemTitle` (e.g. "Psalm 23") is a lookup cue the slide text lacks. `itemId` keys the
+ * uses where it covers a target language. `itemTitle` (e.g. "Psalm 23") is a lookup cue the slide text lacks. `itemId` keys the
  * conversation so the review screen can find it; ad-hoc pastes fall back to a content hash.
  */
 async function draftItem({
@@ -738,7 +770,6 @@ async function draftItem({
   languages: requestedLanguages,
   docId,
   reference,
-  existingTranslation,
   itemTitle,
   itemId,
   source,
@@ -747,7 +778,6 @@ async function draftItem({
   languages: string[];
   docId: string;
   reference?: string;
-  existingTranslation?: string;
   itemTitle?: string;
   itemId?: string;
   source: string;
@@ -773,7 +803,6 @@ async function draftItem({
         sourceSlides,
         targets,
         referenceText: reference || undefined,
-        existingTranslation: existingTranslation || undefined,
         generalContext: SLIDE_TRANSLATION_CONTEXT,
         itemTitle: itemTitle || undefined,
         model: STRONG_MODEL,
@@ -789,7 +818,7 @@ async function draftItem({
   });
 
   // Persist the conversation so the review screen can show the agent's reasoning/tool calls
-  // and post follow-ups. When no model call was needed (every slide already cached/reviewed),
+  // and post follow-ups. When no model call was needed (every slide already in the library),
   // seed a context-only conversation — slides + current translations + general context — so a
   // later follow-up resumes with real context instead of replying blind, without spending a
   // model call now.
@@ -821,7 +850,7 @@ async function draftItem({
 }
 
 // The review screen's "draft" for one item. Body: { slides, languages, docId, reference?,
-// existingTranslation?, itemTitle?, itemId? } — see draftItem.
+// itemTitle?, itemId? } — see draftItem.
 app.post('/api/translateItem', requireWriteKey('/api/translateItem'), async (req, res) => {
   const slides = (req.body?.slides as string[]) ?? [];
   const requestedLanguages = (req.body?.languages as string[]) ?? [];
@@ -837,7 +866,6 @@ app.post('/api/translateItem', requireWriteKey('/api/translateItem'), async (req
     languages: requestedLanguages,
     docId,
     reference: (req.body?.reference as string | undefined)?.trim(),
-    existingTranslation: (req.body?.existingTranslation as string | undefined)?.trim(),
     itemTitle: (req.body?.itemTitle as string | undefined)?.trim(),
     itemId: (req.body?.itemId as string | undefined)?.trim(),
     source: 'translateItem',
@@ -900,11 +928,11 @@ app.post('/api/slideConversation/message', requireWriteKey('/api/slideConversati
     conversation.usage = mergeUsage(conversation.usage ?? emptyUsage(), result.usage);
     writeConversation(conversationsMap, conversation);
 
-    // Flatten revised translations for the browser to apply (auto / llm-agent provenance).
-    const updatedTranslations: Array<{ language: string; sourceText: string; text: string }> = [];
+    // Flatten revised translations for the browser to apply.
+    const updatedTranslations: Array<{ language: string; sourceText: string; text: string; note?: string }> = [];
     for (const [language, blocks] of Object.entries(result.translations)) {
       for (const block of blocks) {
-        updatedTranslations.push({ language, sourceText: block.sourceText, text: block.translatedText });
+        updatedTranslations.push({ language, sourceText: block.sourceText, text: block.translatedText, note: block.note });
       }
     }
     return res.json({ ok: true, conversation, updatedTranslations });

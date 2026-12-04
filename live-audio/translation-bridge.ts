@@ -13,8 +13,9 @@
  * - **Gemini** periodically terminates the session (duration/context limits, routine
  *   resets). The bridge listens for the `goAway` warning and reconnects
  *   make-before-break — it opens a replacement socket while the old one is still
- *   serving audio, then swaps once the new one is ready. Unexpected closures fall back
- *   to a backoff reconnect. When the overlap fails (the old socket dies before the
+ *   serving audio, holds it ready until the speaker pauses, moves the input over, and
+ *   lets the old socket finish speaking what it already heard (see "Session swaps"
+ *   below). Unexpected closures fall back to a backoff reconnect. When the overlap fails (the old socket dies before the
  *   replacement finishes setup, e.g. a short `goAway` lead time), input frames are
  *   buffered during the gap and flushed into the fresh session on setup, so a swap
  *   costs a little latency on that segment rather than dropped words. The same buffer
@@ -27,8 +28,9 @@
  * The whole lifecycle is reported via the injected `recordEvent` telemetry sink so we
  * can see how often sessions drop and how long any gap lasts.
  *
- * "Active but deaf" is the failure mode this file is shaped around; the incident
- * history and the reasoning behind each layer are in docs/live-audio-resilience.md.
+ * "Active but deaf" is the failure mode this file is shaped around. The incident
+ * history and the reasoning behind each layer are in docs/live-audio-journal.md, the
+ * dated record for live audio: put what a service taught us there, not in comments here.
  */
 
 import {
@@ -52,6 +54,7 @@ import {
 import type { RemoteTrack } from "@livekit/rtc-node";
 import WebSocket from "ws";
 import { DEFAULT_SOURCE_LANGUAGE } from "../src/liveAudioConfig.ts";
+import { DIGITAL_SILENCE_DBFS, type InputLevelMinute } from "../src/liveAudioLevels.ts";
 import type { TranscriptSegmentLog } from "./transcript-log.ts";
 
 export type BridgeStatus = "starting" | "active" | "error" | "closed";
@@ -74,6 +77,31 @@ export interface BridgeHealth {
   reconnects: number;
   /** Gap-buffer depth right now — current added latency in frames. */
   bufferedFrames: number;
+  /**
+   * The last Gemini close nobody asked for, cleared once a socket sets up again.
+   * Non-null while the bridge is stuck retrying something Gemini keeps refusing.
+   */
+  lastGeminiError: GeminiError | null;
+}
+
+/** A Gemini socket closing when the bridge neither closed it nor was warned (goAway). */
+export interface GeminiError {
+  code: number;
+  reason: string;
+  at: number;
+  kind: GeminiErrorKind;
+}
+
+/**
+ * `billing` is the one Gemini failure retrying can't fix and a human must: on
+ * 2026-10-25 the prepaid credits ran out mid-service, every connect was refused with
+ * `1011 Your prepayment credits are depleted`, and French was silent for 27 minutes
+ * before anyone noticed — by ear. It gets its own kind so /status can say so plainly.
+ */
+export type GeminiErrorKind = "billing" | "other";
+
+export function classifyGeminiError(reason: string): GeminiErrorKind {
+  return /credit|billing|prepay|quota|RESOURCE_EXHAUSTED/i.test(reason) ? "billing" : "other";
 }
 
 /** Records a telemetry event. Implemented in the server over the PostHog client. */
@@ -106,29 +134,40 @@ const STALL_ESCALATE_AFTER = 3;
 // Proclaim service's convention; see docs/PROCLAIM_INTEGRATION.md).
 const RECONNECT_BACKOFF = { initialMs: 1_000, maxMs: 30_000 };
 
-// Silence gating uses two thresholds, because "have we been silent long enough to
-// stop paying?" and "is there any sound here worth keeping?" want opposite biases.
+// Three level bars, each of which has to sit in a particular gap between the levels a
+// sound board actually sends: speech, the gaps between words, an open channel with
+// nobody talking, and a muted channel (digital zero). Where each one has to sit, and
+// what goes wrong on either side, is below. The measured levels these defaults were set
+// from, and how to measure a new board, are in docs/LIVE_AUDIO_CALIBRATION.md; the
+// tests pin each default against those measurements.
 //
-// The *voice* bar (per-bridge, `silenceThresholdDbfs`) drives the suspend clock and
-// the resume trigger: only clear speech keeps the session alive / wakes it, so room
-// tone doesn't burn money and faint noise doesn't wake it to hallucinate on nothing.
-// That bar is also the feature's only switch. At SILENCE_GATING_OFF_DBFS every frame
-// reads as voice, so the suspend clock can never elapse and the bridge is a plain
-// always-on session — there is no second boolean to keep in sync with it, and no
-// configuration in which some of the gating machinery is live and the rest isn't.
-// SILENCE_THRESHOLD_DBFS is the level to use when you do want gating.
+// The *voice* bar (per-bridge, `silenceThresholdDbfs`, env
+// LIVE_AUDIO_SILENCE_THRESHOLD_DBFS) drives the suspend clock and the resume trigger:
+// SILENCE_SUSPEND_MS with every frame below it suspends the Gemini session, and the
+// first frame at or above it reopens one. It is also the feature's only switch. At
+// SILENCE_GATING_OFF_DBFS every frame reads as voice, so the suspend clock can never
+// elapse and the bridge is a plain always-on session — there is no second boolean to
+// keep in sync with it, and no configuration in which some of the gating machinery is
+// live and the rest isn't.
 //
-// SILENCE_FLOOR_DBFS (the *dead-air* floor, well below the voice bar) is the only
-// thing the gap-collapse is allowed to drop. An unvoiced consonant (/s/, /f/, a
-// plosive burst diluted across a 100 ms frame) can read below the voice bar but sits
-// far above this floor, so it is always kept — we never trade a clipped consonant
-// for lower latency. Only genuine near-digital dead air collapses. It belongs to the
-// reconnect buffer, not to gating, so it stays fixed however the voice bar is set.
-export const SILENCE_THRESHOLD_DBFS = -30;
+// SILENCE_THRESHOLD_DBFS is the level to use when you do want gating. It sits under
+// open-room tone, so in practice only a muted channel suspends: a frame of 16-bit audio
+// whose every sample is ±1 reads about -90, so anything below is digital zero or a
+// near-silent frame with a stray bit or two. Room tone keeps the session open. That
+// spends some money on empty rooms, but a bar inside room tone would suspend on a quiet
+// room and resume on a cough, and one inside speech loses words, which is the worst
+// failure this file has.
+//
+// SILENCE_FLOOR_DBFS (the *dead-air* floor) is the only thing the reconnect backlog's
+// gap-collapse may drop. It sits under both quiet speech and the typical gap between
+// words, at the top of open-room tone, so the collapse removes empty room and never a
+// quiet word. It belongs to the reconnect buffer, not to gating, so it stays fixed
+// however the voice bar is set.
+export const SILENCE_THRESHOLD_DBFS = -90;
 // Gating off. `frameRmsDbfs` bottoms out at -Infinity for pure digital silence, and
 // the voice test is `>=`, so at this bar even a frame of zeroes counts as voice.
 export const SILENCE_GATING_OFF_DBFS = -Infinity;
-export const SILENCE_FLOOR_DBFS = -50;
+export const SILENCE_FLOOR_DBFS = -75;
 const SILENCE_SUSPEND_MS = 30_000;
 const SILENCE_CHECK_INTERVAL_MS = 5_000;
 
@@ -158,6 +197,56 @@ const SILENCE_PREROLL_FRAMES = Math.round(500 / INPUT_FRAME_MS);
 // faint consonant is never dropped for latency (see SILENCE_FLOOR_DBFS).
 const MAX_GAP_SILENCE_FRAMES = Math.round(300 / INPUT_FRAME_MS);
 
+// A *pause*: at least PAUSE_FRAMES consecutive input frames below the pause bar.
+// Session swaps wait for one (below). It has to sit between quiet speech and the usual
+// gap between words: too high and a "pause" fires inside a word, and the swap costs that
+// word; too low and the swap just waits for its deadline. The second is cheap and the
+// first isn't, so the default errs low.
+//
+// Per deployment (env LIVE_AUDIO_PAUSE_DBFS), because it depends on the sound board.
+// The once-a-minute level summary counts pauses at whatever bar is set, so the logs
+// and /status show whether this feed has enough of them.
+export const PAUSE_DBFS = -60;
+export const PAUSE_FRAMES = Math.round(300 / INPUT_FRAME_MS);
+
+// Session swaps. Gemini ends every translate session at ~10 minutes, with a goAway
+// 50s ahead (every one of 48 in the Oct–Nov 2026 logs said exactly that). Until
+// 2026-11 the bridge swapped the moment the replacement was ready and closed the old
+// socket on the spot, and 47 of those 48 swaps left a 2.2–4.5s hole in the translated
+// audio. live-audio/gemini-swap-probe.ts reproduced it offline and split it in two:
+//
+//   1. The old session speaks ~1.5s behind its input, so closing it at the swap threw
+//      away the translation of the last words it heard. Fix: *drain*. Stop feeding it,
+//      keep publishing what it still says, and close it when the replacement starts
+//      speaking (or after MAX_DRAIN_MS).
+//   2. A fresh session needs ~3s before its first audio, versus ~1.5s steady-state, so
+//      even a perfect hand-off leaves ~1.5–2s of quiet. That can't be removed, only
+//      placed: hold the ready replacement as a *standby* and move the input over at
+//      the speaker's next pause (PAUSE_DBFS), where the extra quiet reads as a slightly
+//      longer breath rather than a hole mid-sentence. Swapping mid-word also costs that
+//      word outright (each session hears half of it), which a pause avoids.
+//
+// Session resumption was probed too and is *not* used: the translate model accepts a
+// handle, but the resumed session spoke later (+3.8s) and re-translated words the old
+// session had already said.
+//
+// The deadline leaves the old session time to drain before Gemini ends it.
+const SWAP_DEADLINE_MARGIN_MS = 10_000;
+const MAX_STANDBY_MS = 40_000;
+const MAX_DRAIN_MS = 6_000;
+
+// "Starts speaking" for ending a drain means *voiced* output. The translate model
+// streams silent audio chunks too, and the first chunk a fresh session sends may be
+// one of those: ending the drain on it would close the old session before its last
+// words were out, which is the hole the drain exists to fill. The bar is the one the
+// probe used to tell voiced chunks from silent ones.
+const VOICED_OUTPUT_DBFS = -45;
+
+// The primary bridge logs a summary of its input level once a minute, so the voice
+// bar (LIVE_AUDIO_SILENCE_THRESHOLD_DBFS) and PAUSE_DBFS can be set from the levels
+// the sound board actually sends.
+const LEVEL_SUMMARY_MS = 60_000;
+
 /**
  * RMS level of a PCM16 frame in dBFS (0 dBFS = a full-scale 32768 amplitude).
  * Returns -Infinity for pure digital silence. Used to decide whether the
@@ -175,6 +264,14 @@ export function frameRmsDbfs(data: Int16Array): number {
   return 20 * Math.log10(rms / 32768);
 }
 
+/** Level of a base64 PCM16 chunk from Gemini, in dBFS (see frameRmsDbfs). */
+export function base64PcmDbfs(base64: string): number {
+  const buf = Buffer.from(base64, "base64");
+  // Copied rather than viewed: a pooled Buffer's offset needn't be 2-byte aligned.
+  const samples = new Int16Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + (buf.byteLength & ~1)));
+  return frameRmsDbfs(samples);
+}
+
 /**
  * Whether a PCM16 frame counts as silence at the given dBFS threshold. Defined
  * strictly (a low threshold) so real — even quiet — speech is never mistaken for
@@ -185,6 +282,58 @@ export function isSilentFrame(
   thresholdDbfs: number = SILENCE_THRESHOLD_DBFS
 ): boolean {
   return frameRmsDbfs(data) < thresholdDbfs;
+}
+
+/**
+ * A window of frame levels (dBFS as `frameRmsDbfs` gives them, in arrival order),
+ * rounded to whole dBFS.
+ *
+ * Muted frames (digital zero, -Infinity) are counted in `mutedPct` and kept out of the
+ * percentiles and `belowPausePct`, which describe the live audio only. Otherwise a
+ * minute in which the channel opened or closed reads as quieter speech than anyone
+ * spoke, and no bar can be set from it. A window with no live frame at all reports
+ * DIGITAL_SILENCE_DBFS for every percentile, the value a muted minute has always had.
+ *
+ * `pauses` counts over every frame, muted ones included, because it answers what a
+ * pause-timed swap sees, and a swap is happy to land in a muted stretch. The
+ * percentiles can't show it: a feed can be 30% quiet frames and still never be quiet
+ * for 300ms at a stretch.
+ */
+export function summarizeLevels(levels: number[], pauseDbfs: number = PAUSE_DBFS): {
+  frames: number;
+  mutedPct: number;
+  p10: number;
+  p50: number;
+  p90: number;
+  belowPausePct: number;
+  pauses: number;
+} {
+  const live = levels.filter((d) => d !== -Infinity).map((d) => Math.max(d, DIGITAL_SILENCE_DBFS));
+  const sorted = [...live].sort((a, b) => a - b);
+  const at = (q: number) =>
+    sorted.length
+      ? Math.round(sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))])
+      : DIGITAL_SILENCE_DBFS;
+  let run = 0;
+  let pauses = 0;
+  for (const d of levels) {
+    if (d < pauseDbfs) {
+      run++;
+      if (run === PAUSE_FRAMES) pauses++; // count each quiet run once
+    } else {
+      run = 0;
+    }
+  }
+  const below = live.filter((d) => d < pauseDbfs).length;
+  return {
+    frames: levels.length,
+    mutedPct: levels.length ? Math.round((100 * (levels.length - live.length)) / levels.length) : 0,
+    p10: at(0.1),
+    p50: at(0.5),
+    p90: at(0.9),
+    belowPausePct: live.length ? Math.round((100 * below) / live.length) : 0,
+    pauses,
+  };
 }
 
 /**
@@ -199,6 +348,17 @@ export function parseSilenceThresholdDbfs(raw: string | undefined): number {
   if (raw == null || raw.trim() === "") return SILENCE_GATING_OFF_DBFS;
   const parsed = Number(raw);
   return Number.isFinite(parsed) ? parsed : SILENCE_GATING_OFF_DBFS;
+}
+
+/**
+ * Read the pause bar from its env value (`LIVE_AUDIO_PAUSE_DBFS`). Unset, or anything
+ * that isn't a finite level, falls back to PAUSE_DBFS: a typo must not leave swaps
+ * waiting on a bar no frame can cross.
+ */
+export function parsePauseDbfs(raw: string | undefined): number {
+  if (raw == null || raw.trim() === "") return PAUSE_DBFS;
+  const parsed = Number(raw.trim());
+  return Number.isFinite(parsed) ? parsed : PAUSE_DBFS;
 }
 
 /**
@@ -259,7 +419,7 @@ export interface AudioParticipantLike {
  * so the rejoin opened a second pipe alongside the first. Both then fed the same Gemini
  * session, at 2x real time, which Gemini can only emit at 1x — the translation fell a
  * second behind per second of speech and could never catch up. Each further rejoin added
- * another multiple. See docs/live-audio-resilience.md.
+ * another multiple. See docs/live-audio-journal.md.
  */
 interface OrganizerPipe {
   /** Creation order. An id for logs and telemetry; carries no ordering semantics. */
@@ -422,9 +582,36 @@ export class TranslationBridge {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private sessionConnectedAt: number = 0;
   private framesDroppedWhileDown: number = 0;
+  private lastGeminiError: GeminiError | null = null;
+  // Sockets whose close is expected: ones the bridge closed itself (suspend, swap,
+  // teardown, a stale setup) and ones Gemini warned about with a goAway. Their close
+  // frames aren't errors, whatever code and reason Gemini puts on them.
+  private expectedClose = new WeakSet<WebSocket>();
+
+  // Session swaps (see "Session swaps" up top). A replacement socket moves through
+  // three roles: `pendingWs` (setting up) → `standbyWs` (ready, waiting for a pause) →
+  // `geminiWs` (taking input). The socket it replaced becomes `drainingWs`: no input,
+  // but its remaining output is still published until the new one starts speaking.
+  private standbyWs: WebSocket | null = null;
+  private standbyTrigger: ReconnectTrigger = "goaway";
+  private standbyReadyAt: number = 0;
+  private standbyTimer: ReturnType<typeof setTimeout> | null = null;
+  private drainingWs: WebSocket | null = null;
+  private drainStartedAt: number = 0;
+  private drainFrames: number = 0;
+  // The replacement's silent chunks held back during a drain (see VOICED_OUTPUT_DBFS).
+  private drainSilentSkipped: number = 0;
+  private drainTimer: ReturnType<typeof setTimeout> | null = null;
+  // When the current session's goAway says it will be cut off (0 = no goAway yet).
+  private goAwayDeadlineAt: number = 0;
+  // Consecutive input frames below the pause bar.
+  private quietFrames: number = 0;
+  // Input levels since the last summary (primary bridge only).
+  private levelWindow: number[] = [];
+  private levelWindowStartedAt: number = 0;
 
   // Organizer-audio liveness. The bridge's defining failure mode is going deaf while
-  // staying `active` (see docs/live-audio-resilience.md), so the input side is
+  // staying `active` (see docs/live-audio-journal.md), so the input side is
   // continuously reconciled and watched. `pipes` dedupes piping (TrackSubscribed can be
   // delivered redundantly) and is the handle used to *retire* a pipe; it is cleared when
   // a track's stream ends, so a re-subscribed track pipes again. `lastOrganizerFrameAt`
@@ -462,6 +649,12 @@ export class TranslationBridge {
   // and always active.
   private readonly silenceThresholdDbfs: number;
 
+  /** Below this for PAUSE_FRAMES is a pause between words (see PAUSE_DBFS). */
+  private readonly pauseDbfs: number;
+
+  /** Where the once-a-minute level summary goes besides the log (the session doc, for /status). */
+  private readonly onInputLevel: ((entry: InputLevelMinute) => void) | null;
+
   constructor(
     sessionId: string,
     targetLanguage: string,
@@ -476,6 +669,8 @@ export class TranslationBridge {
       sourceLanguage?: string;
       recordEvent?: RecordEvent | null;
       silenceThresholdDbfs?: number;
+      pauseDbfs?: number;
+      onInputLevel?: ((entry: InputLevelMinute) => void) | null;
     }
   ) {
     this.sessionId = sessionId;
@@ -491,6 +686,8 @@ export class TranslationBridge {
     this.sourceLanguage = config.sourceLanguage ?? DEFAULT_SOURCE_LANGUAGE;
     this.recordEvent = config.recordEvent ?? null;
     this.silenceThresholdDbfs = config.silenceThresholdDbfs ?? SILENCE_GATING_OFF_DBFS;
+    this.pauseDbfs = config.pauseDbfs ?? PAUSE_DBFS;
+    this.onInputLevel = config.onInputLevel ?? null;
   }
 
   /**
@@ -514,6 +711,7 @@ export class TranslationBridge {
       lastOutputFrameAt: this.lastAudioFrameTime,
       reconnects: this.reconnectCount,
       bufferedFrames: this.pendingFrames.length,
+      lastGeminiError: this.lastGeminiError,
     };
   }
 
@@ -585,6 +783,19 @@ export class TranslationBridge {
     await this.room.simulateScenario(kind);
   }
 
+  /**
+   * Act as if Gemini had just sent a goAway. **Testing only.** Gemini sends one ~9
+   * minutes into each session, so without this, checking the swap means talking for
+   * nine minutes and watching. The old session isn't actually ending, so everything
+   * after the warning (standby, waiting for a pause, the drain) runs for real.
+   */
+  simulateGoAway(timeLeftMs: number = 50_000): void {
+    if (!this.geminiWs || !this.geminiSetupComplete) throw new Error("No active Gemini session");
+    console.warn(`[TranslationBridge:${this.targetLanguage}] Simulating Gemini goAway (timeLeft ${timeLeftMs}ms)`);
+    this.record("gemini_goaway_simulated", { timeLeftMs });
+    this.processServerContent({ goAway: { timeLeft: `${timeLeftMs / 1000}s` } });
+  }
+
   async stop(): Promise<void> {
     console.log(
       `[TranslationBridge:${this.targetLanguage}] Stopping bridge`
@@ -630,11 +841,14 @@ export class TranslationBridge {
       this.reconnectTimer = null;
     }
     if (this.pendingWs) {
-      this.pendingWs.close();
+      this.closeSocket(this.pendingWs);
       this.pendingWs = null;
     }
+    this.dropStandby();
+    this.endDrain("teardown");
+    this.goAwayDeadlineAt = 0;
     if (this.geminiWs) {
-      this.geminiWs.close();
+      this.closeSocket(this.geminiWs);
       this.geminiWs = null;
     }
     this.geminiSetupComplete = false;
@@ -876,11 +1090,7 @@ export class TranslationBridge {
             `[TranslationBridge:${this.targetLanguage}] Dropping stale setupComplete (${opts.role})`
           );
           this.record("gemini_stale_socket_dropped", { role: opts.role, trigger: opts.trigger });
-          try {
-            ws.close();
-          } catch {
-            // already closing
-          }
+          this.closeSocket(ws);
           return;
         }
         ready = true;
@@ -888,7 +1098,13 @@ export class TranslationBridge {
         return;
       }
 
-      // Only the active socket's content drives audio/transcript output.
+      // A retired socket still finishing its last words: publish them, nothing else.
+      if (ws === this.drainingWs) {
+        this.handleContent(message, { draining: true });
+        return;
+      }
+      // Otherwise only the active socket's content drives audio/transcript output.
+      // (A standby has had no input, so it has nothing to say yet.)
       if (ws !== this.geminiWs) return;
       this.processServerContent(message);
     });
@@ -922,6 +1138,14 @@ export class TranslationBridge {
         framesReceived: this.framesReceivedFromGemini,
         totalReconnects: this.reconnectCount,
       });
+      if (!this.expectedClose.has(ws)) {
+        this.lastGeminiError = { code, reason: reasonStr, at: Date.now(), kind: classifyGeminiError(reasonStr) };
+      }
+      // A draining socket ending is the normal end of a drain, whoever closed it.
+      if (ws === this.drainingWs) {
+        this.endDrain("closed");
+        return;
+      }
 
       if (opts.role === "initial" && !ready) {
         opts.onInitialError?.(
@@ -935,14 +1159,20 @@ export class TranslationBridge {
       if (this.status !== "active" || this.suspended) return;
 
       if (wasActive) {
-        // The live session died (with or without a goAway). Stop sending audio to
-        // the dead socket and reconnect (no-op if a goAway replacement is already
-        // in flight).
+        // The live session died (with or without a goAway). If a replacement is
+        // already ready, it takes over now: the pause never came in time. Otherwise
+        // stop sending audio to the dead socket and reconnect (no-op if a goAway
+        // replacement is already in flight).
         this.geminiSetupComplete = false;
+        if (this.standbyWs) {
+          this.promoteStandby("old_closed");
+          return;
+        }
         this.beginReconnect("close");
-      } else if (wasPending) {
+      } else if (wasPending || ws === this.standbyWs) {
         // A replacement died before it could take over — retry with backoff,
         // keeping `reconnecting` set so we don't also start a parallel attempt.
+        if (ws === this.standbyWs) this.dropStandby();
         this.pendingWs = null;
         const attempt = (opts.attempt ?? 0) + 1;
         const trigger = opts.trigger ?? "close";
@@ -963,29 +1193,42 @@ export class TranslationBridge {
   ): void {
     this.sessionConnectedAt = Date.now();
     this.geminiSetupComplete = true;
+    this.lastGeminiError = null;
 
     if (role === "pending") {
-      const old = this.geminiWs;
-      this.geminiWs = ws;
       this.pendingWs = null;
-      this.reconnecting = false;
-      this.reconnectCount++;
-      if (old && old !== ws) {
-        try {
-          old.close();
-        } catch {
-          // already closing
-        }
-      }
-      console.log(
-        `[TranslationBridge:${this.targetLanguage}] Gemini reconnect setup complete — swapped in (trigger=${trigger}, total=${this.reconnectCount})`
-      );
       this.record("gemini_session_setup_complete", {
         isReconnect: true,
         trigger,
         totalReconnects: this.reconnectCount,
         setupLatencyMs,
       });
+      // The old session is still serving and Gemini said how long it has left: hold
+      // the replacement until the speaker pauses, or until the deadline.
+      const old = this.geminiWs;
+      const waitMs = Math.min(
+        MAX_STANDBY_MS,
+        this.goAwayDeadlineAt - SWAP_DEADLINE_MARGIN_MS - Date.now()
+      );
+      if (
+        trigger === "goaway" &&
+        old &&
+        old !== ws &&
+        old.readyState === WebSocket.OPEN &&
+        this.goAwayDeadlineAt > 0 &&
+        waitMs > 0
+      ) {
+        this.standbyWs = ws;
+        this.standbyTrigger = trigger;
+        this.standbyReadyAt = Date.now();
+        this.standbyTimer = setTimeout(() => this.promoteStandby("deadline"), waitMs);
+        console.log(
+          `[TranslationBridge:${this.targetLanguage}] Replacement ready (${setupLatencyMs}ms) — holding for a pause, at most ${waitMs}ms`
+        );
+        return;
+      }
+      this.swapIn(ws, trigger ?? "close", "immediate");
+      return;
     } else {
       console.log(
         `[TranslationBridge:${this.targetLanguage}] Gemini setup complete`
@@ -998,6 +1241,110 @@ export class TranslationBridge {
     }
 
     this.flushPendingFrames();
+  }
+
+  /**
+   * Move the input to `ws` and retire the current socket into a drain. `how` says what
+   * set the moment: a pause, the deadline, the old socket dying, or (for close/resume
+   * reconnects, where nothing is left to wait for) immediately.
+   */
+  private swapIn(
+    ws: WebSocket,
+    trigger: ReconnectTrigger,
+    how: "pause" | "deadline" | "old_closed" | "immediate"
+  ): void {
+    const old = this.geminiWs;
+    this.geminiWs = ws;
+    this.geminiSetupComplete = true;
+    this.reconnecting = false;
+    this.reconnectCount++;
+    this.goAwayDeadlineAt = 0;
+    if (old && old !== ws) this.beginDrain(old);
+    const waitedMs = how === "immediate" ? 0 : Date.now() - this.standbyReadyAt;
+    console.log(
+      `[TranslationBridge:${this.targetLanguage}] Gemini swapped in (trigger=${trigger}, at=${how}, waited=${waitedMs}ms, draining=${!!this.drainingWs}, total=${this.reconnectCount})`
+    );
+    this.record("gemini_swapped", { trigger, at: how, waitedMs, totalReconnects: this.reconnectCount });
+    this.flushPendingFrames();
+  }
+
+  /** Swap the ready standby in now. */
+  private promoteStandby(how: "pause" | "deadline" | "old_closed"): void {
+    const ws = this.standbyWs;
+    if (!ws) return;
+    const readyAt = this.standbyReadyAt;
+    const trigger = this.standbyTrigger;
+    this.dropStandby({ close: false });
+    if (ws.readyState !== WebSocket.OPEN) {
+      // Died while waiting without its close event reaching us yet; start over.
+      this.reconnecting = false;
+      this.beginReconnect(trigger);
+      return;
+    }
+    this.standbyReadyAt = readyAt;
+    this.sessionConnectedAt = readyAt;
+    this.swapIn(ws, trigger, how);
+  }
+
+  /** Forget the standby (closing it unless it's about to be promoted). */
+  private dropStandby(opts: { close: boolean } = { close: true }): void {
+    if (this.standbyTimer) {
+      clearTimeout(this.standbyTimer);
+      this.standbyTimer = null;
+    }
+    const ws = this.standbyWs;
+    this.standbyWs = null;
+    if (ws && opts.close) this.closeSocket(ws);
+  }
+
+  /** Stop feeding `old` but keep publishing what it still says (see "Session swaps"). */
+  private beginDrain(old: WebSocket): void {
+    if (this.drainingWs) this.endDrain("superseded");
+    if (old.readyState !== WebSocket.OPEN) return;
+    // Tell it the input has ended, so it finishes the utterance it's in rather than
+    // waiting for more. Harmless if the model ignores it.
+    try {
+      old.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
+    } catch {
+      // closing; the drain ends on its close event
+    }
+    this.drainingWs = old;
+    this.drainStartedAt = Date.now();
+    this.drainFrames = 0;
+    this.drainSilentSkipped = 0;
+    this.drainTimer = setTimeout(() => this.endDrain("timeout"), MAX_DRAIN_MS);
+  }
+
+  /** Close the draining socket, if any, and report how much its drain recovered. */
+  private endDrain(reason: "replacement_audio" | "timeout" | "closed" | "superseded" | "teardown"): void {
+    const ws = this.drainingWs;
+    if (!ws) return;
+    this.drainingWs = null;
+    if (this.drainTimer) {
+      clearTimeout(this.drainTimer);
+      this.drainTimer = null;
+    }
+    this.closeSocket(ws);
+    const drainMs = Date.now() - this.drainStartedAt;
+    console.log(
+      `[TranslationBridge:${this.targetLanguage}] Drain ended (${reason}) after ${drainMs}ms, ${this.drainFrames} audio chunks from the old session, ${this.drainSilentSkipped} silent chunks from the new one held back`
+    );
+    this.record("gemini_drain_ended", {
+      reason,
+      drainMs,
+      audioChunks: this.drainFrames,
+      replacementSilentChunks: this.drainSilentSkipped,
+    });
+  }
+
+  /** Close a socket on purpose, so its close event isn't reported as a Gemini error. */
+  private closeSocket(ws: WebSocket): void {
+    this.expectedClose.add(ws);
+    try {
+      ws.close();
+    } catch {
+      // already closing
+    }
   }
 
   /** Start a reconnect unless one is already in flight. */
@@ -1116,9 +1463,9 @@ export class TranslationBridge {
       },
     };
 
+    // One line: pretty-printed, this was ~25 lines per socket and a quarter of the log.
     console.log(
-      `[TranslationBridge:${this.targetLanguage}] Sending Gemini setup:`,
-      JSON.stringify(setupMessage, null, 2)
+      `[TranslationBridge:${this.targetLanguage}] Sending Gemini setup: ${JSON.stringify(setupMessage)}`
     );
 
     ws.send(JSON.stringify(setupMessage));
@@ -1145,21 +1492,25 @@ export class TranslationBridge {
         timeLeftMs,
         sessionAgeMs,
       });
+      // Gemini said this socket is ending, so its close won't be an error.
+      if (this.geminiWs) this.expectedClose.add(this.geminiWs);
+      // Unknown lead time → no waiting for a pause; swap as soon as the replacement is up.
+      this.goAwayDeadlineAt = timeLeftMs != null ? Date.now() + timeLeftMs : 0;
       this.beginReconnect("goaway");
       return;
     }
 
-    // sessionResumptionUpdate: we don't resume yet, but record whether the translate
-    // model even offers a handle — informs whether session resumption is worth adding.
-    const sru = message.sessionResumptionUpdate ?? message.session_resumption_update;
-    if (sru) {
-      const o = sru as { resumable?: boolean; newHandle?: string; new_handle?: string };
-      this.record("gemini_session_resumption_update", {
-        resumable: !!o.resumable,
-        hasHandle: !!(o.newHandle ?? o.new_handle),
-      });
-    }
+    // sessionResumptionUpdate arrives about once a second and is deliberately unused
+    // (see "Session swaps" above for why); it used to be logged each time, ~20k a month.
 
+    this.handleContent(message);
+  }
+
+  /**
+   * Publish audio and transcript from a content message: the active socket's, or
+   * (`draining`) the retired one's last words.
+   */
+  private handleContent(message: Record<string, unknown>, opts: { draining?: boolean } = {}): void {
     const serverContent = (message as { serverContent?: { modelTurn?: { parts?: Array<{ inlineData?: { data?: string } }> }; outputTranscription?: { text?: string }; inputTranscription?: { text?: string } } }).serverContent;
     const parts = serverContent?.modelTurn?.parts;
 
@@ -1171,6 +1522,18 @@ export class TranslationBridge {
             console.log(
               `[TranslationBridge:${this.targetLanguage}] Received audio frame #${this.framesReceivedFromGemini} from Gemini (${part.inlineData.data.length} bytes base64)`
             );
+          }
+          if (opts.draining) {
+            this.drainFrames++;
+          } else if (this.drainingWs) {
+            // The replacement, while the old session is still finishing. Its silence
+            // would only be spliced between the old session's last words, so hold it
+            // back; its first voiced chunk ends the drain (see VOICED_OUTPUT_DBFS).
+            if (base64PcmDbfs(part.inlineData.data) < VOICED_OUTPUT_DBFS) {
+              this.drainSilentSkipped++;
+              continue;
+            }
+            this.endDrain("replacement_audio");
           }
           // Queue frame for sequential capture (avoid promise pile-up)
           this.queueAudioFrame(part.inlineData.data);
@@ -1537,6 +1900,13 @@ export class TranslationBridge {
     // raw level is passed on so the gap-collapse can tell a faint consonant (kept)
     // from genuine dead air (droppable).
     const dbfs = frameRmsDbfs(frame.data);
+    this.noteInputLevel(dbfs);
+    // A ready standby takes over once the input has been quiet for PAUSE_FRAMES. The
+    // count runs whether or not a standby is waiting, so one that becomes ready in the
+    // middle of a pause takes over on the next quiet frame. Either way the frame that
+    // triggers it is quiet, and it goes to the new session.
+    this.quietFrames = dbfs < this.pauseDbfs ? this.quietFrames + 1 : 0;
+    if (this.standbyWs && this.quietFrames >= PAUSE_FRAMES) this.promoteStandby("pause");
     const isVoice = dbfs >= this.silenceThresholdDbfs;
     if (isVoice) {
       this.lastVoiceAt = Date.now();
@@ -1563,6 +1933,36 @@ export class TranslationBridge {
       // right after a silence resume). Buffer instead of dropping so the words aren't
       // lost — they're flushed into the fresh session on setupComplete.
       this.bufferFrame(frame.data, { preroll: false, dbfs });
+    }
+  }
+
+  /**
+   * Accumulate input levels and, once a minute, log their spread (primary bridge only:
+   * every bridge hears the same input). This is the data for choosing the voice bar.
+   */
+  private noteInputLevel(dbfs: number): void {
+    if (!this.writesSourceTranscript) return;
+    const now = Date.now();
+    if (!this.levelWindowStartedAt) this.levelWindowStartedAt = now;
+    this.levelWindow.push(dbfs); // muted frames stay -Infinity; summarizeLevels sets them apart
+    if (now - this.levelWindowStartedAt < LEVEL_SUMMARY_MS) return;
+    const summary = summarizeLevels(this.levelWindow, this.pauseDbfs);
+    this.levelWindow = [];
+    this.levelWindowStartedAt = now;
+    console.log(
+      `[TranslationBridge:${this.targetLanguage}] Input level, last minute: p10=${summary.p10} p50=${summary.p50} p90=${summary.p90} dBFS; below pause bar ${summary.belowPausePct}%, ${summary.pauses} pauses; muted ${summary.mutedPct}%`
+    );
+    this.record("input_level_summary", summary);
+    try {
+      this.onInputLevel?.({
+        at: now,
+        ...summary,
+        pauseDbfs: this.pauseDbfs,
+        voiceDbfs: Number.isFinite(this.silenceThresholdDbfs) ? this.silenceThresholdDbfs : null,
+      });
+    } catch (e) {
+      // A display aid must never take down the audio path that calls it.
+      console.warn(`[TranslationBridge:${this.targetLanguage}] Publishing input level failed:`, e);
     }
   }
 

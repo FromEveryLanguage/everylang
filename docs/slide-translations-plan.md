@@ -284,9 +284,9 @@ untouched and stays on the cheap default model.
 **Dump surface decision (user):** the **review page** — a free-text reference box per
 item (local component state), passed to `/api/translateItem`. **Proclaim is out of the
 reference loop** for now: the service still auto-translates the active item from scratch,
-but no longer reads/forwards its translation-screen text. (The `proclaim_lib` helpers
-`get_translation_screen_idx` / `existing_translation_text` remain for if/when Proclaim
-re-enters the loop.)
+but no longer reads/forwards its translation-screen text. (The helpers that read it, and
+the `existingTranslation` snapshot field / prompt section, were removed in 2026-12 once
+the French/Haitian screen stopped being used in Proclaim at all.)
 
 Still open:
 - ~~Later: give the model **tool access** to look up Bible passages~~ — **DONE.** See
@@ -386,3 +386,37 @@ review screen writes `reviewed` edits straight into `slideTranslations` (and sti
 POSTs to the library for persistence), and the Python service's seed now
 **protects existing `reviewed` entries** rather than overwriting them. See "Two tiers"
 and Phase C above.
+
+**The `reviewed`/`auto` tier, removed (post-build).** Everything above that turns on a
+stored `status: 'reviewed' | 'auto'` (and its `reviewedAt` stamp) is history: the field is
+gone. It never earned its keep. Viewers were shown "unreviewed" on text nobody was going to
+fix mid-service, which is noise they can't act on. What replaced it:
+
+- `SlideTranslationEntry` is `{ text, provenance }`. Only the review screen's chip reads
+  `provenance` (see the library point below). `'imported'` and `'llm-agent'` went with the tier (no writer left, and an agent follow-up
+  is as much `llm` as the first draft).
+- `resolveSlideTranslation` returns the first entry along the fallback chain. A Creole
+  viewer with no Creole text now sees the French one whatever produced it; before, an
+  unreviewed French text was withheld and the slide read "(not translated)".
+- The library is still the durable tier, but being in it does not mean a person approved
+  it. It was seeded with the year's song drafts (provenance `llm`), on the judgment that a
+  fresh model draft is not reliably better than one a congregation has already sung from,
+  and an entry in the library is reused without a model call. `provenance` is what tells a
+  reviewer's save (`human`) from one of those. The review screen's chip says **Saved** for
+  the first and flags the second as an unreviewed machine draft, with Save left enabled:
+  saving it unchanged is how a reviewer approves it. Old library files keep their
+  `status`/`reviewedAt` fields on disk; nothing reads them.
+- The server's translate-ahead (`storeTranslations` in `slideSync.ts`) **fills missing keys
+  only**. Keys are content-addressed, so an existing entry already translates this exact
+  text, and it may be a reviewer's save or an agent follow-up's revision that a fresh
+  draft must not undo. "Protect reviewed" was a special case of that rule.
+
+**Notes, surfaced (post-build).** `set_translations` always let the model attach a
+per-segment `note`, and we dropped it. It now rides on the entry, `{ text, provenance,
+note? }`, because a note is a caveat about *that text*: whatever replaces the text replaces
+the note. A rewrite through `set_translations` brings its own note or none, a
+`revise_translation` drops it, and a reviewer's Save drops it — the human has dealt with it.
+The model's original wording stays in the stored conversation either way. Notes are not
+seeded into a follow-up run: a slide the run doesn't write keeps its note where it is stored.
+The library never stores one. The review screen shows a note above its cell and counts an
+item's notes in the picker.

@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  PAUSE_DBFS,
   frameRmsDbfs,
+  summarizeLevels,
   isSilentFrame,
   nextBackoffMs,
   parseGoAwayTimeLeftMs,
+  parsePauseDbfs,
   parseSilenceThresholdDbfs,
   SILENCE_FLOOR_DBFS,
   SILENCE_GATING_OFF_DBFS,
@@ -14,6 +17,7 @@ import {
   type AudioParticipantLike,
   type AudioPublicationLike,
 } from "./translation-bridge.ts";
+import { DIGITAL_SILENCE_DBFS, isDigitalSilence } from "../src/liveAudioLevels.ts";
 
 // Build a PCM16 frame of a constant-amplitude tone (square wave), so its RMS equals
 // the amplitude and the expected dBFS is 20*log10(amp/32768) exactly.
@@ -21,6 +25,11 @@ function toneFrame(amplitude: number, length = 1600): Int16Array {
   const data = new Int16Array(length);
   for (let i = 0; i < length; i++) data[i] = i % 2 === 0 ? amplitude : -amplitude;
   return data;
+}
+
+/** A frame whose RMS is `dbfs` (to the nearest whole sample amplitude). */
+function atDbfs(dbfs: number): Int16Array {
+  return toneFrame(Math.round(32768 * 10 ** (dbfs / 20)));
 }
 
 // Silence gating: we stop paying Gemini to translate a silent mic. These pure
@@ -43,18 +52,15 @@ describe("frameRmsDbfs", () => {
 });
 
 describe("isSilentFrame", () => {
-  it("treats quiet room tone (below the threshold) as silence", () => {
-    // ~-42 dBFS — clearly below the -30 dBFS bar.
-    const quiet = toneFrame(256);
-    expect(frameRmsDbfs(quiet)).toBeLessThan(SILENCE_THRESHOLD_DBFS);
-    expect(isSilentFrame(quiet)).toBe(true);
+  it("calls a muted channel silent at the gating bar", () => {
+    // What the board sends with its channel muted: exact zeros.
+    expect(isSilentFrame(new Int16Array(1600))).toBe(true);
   });
 
-  it("treats audible speech-level input (above the threshold) as non-silence", () => {
-    // ~-24 dBFS — above the bar, so it must never be mistaken for silence.
-    const speech = toneFrame(2048);
-    expect(frameRmsDbfs(speech)).toBeGreaterThan(SILENCE_THRESHOLD_DBFS);
-    expect(isSilentFrame(speech)).toBe(false);
+  it("keeps the quietest open-channel room tone on record above the gating bar", () => {
+    // -86 dBFS, the lowest live p10 in the 2026-11 logs: an open channel must never
+    // suspend, or a quiet room would cycle the session on every cough.
+    expect(isSilentFrame(atDbfs(-86))).toBe(false);
   });
 
   it("honors an explicit threshold", () => {
@@ -95,27 +101,46 @@ describe("parseSilenceThresholdDbfs", () => {
   });
 });
 
-// Two thresholds keep a faint consonant from being clipped. The voice bar
-// (SILENCE_THRESHOLD_DBFS) is strict — it drives suspend/resume — so a quiet
-// unvoiced consonant reads "silent" for that purpose. But the gap-collapse only
-// drops frames below the much lower dead-air floor (SILENCE_FLOOR_DBFS), and a
-// consonant sits above the floor, so it is always kept.
+// The levels the defaults were set from (docs/LIVE_AUDIO_CALIBRATION.md, "Where the
+// defaults came from"). Each bar has to sit in the right gap between them; these pin
+// the ordering so a later retune can't put one back inside speech.
+const MEASURED = {
+  quietSpeech: -52, // median frame of a quiet talking minute (5th percentile)
+  wordGap: -73, // typical p10 of a talking minute
+  openRoomFloor: -86, // lowest live p10, channel open
+};
+
 describe("silence thresholds", () => {
-  it("keeps the dead-air floor safely below the voice bar", () => {
-    expect(SILENCE_FLOOR_DBFS).toBeLessThan(SILENCE_THRESHOLD_DBFS);
+  it("only gates below the quietest live level ever measured", () => {
+    expect(SILENCE_THRESHOLD_DBFS).toBeLessThan(MEASURED.openRoomFloor);
   });
 
-  it("puts a faint consonant-level frame below the voice bar but above the floor", () => {
-    // ~-42 dBFS: quiet enough to read as non-voice, but well above the dead-air
-    // floor, so the gap-collapse must never drop it.
-    const faint = frameRmsDbfs(toneFrame(256));
-    expect(faint).toBeLessThan(SILENCE_THRESHOLD_DBFS);
-    expect(faint).toBeGreaterThan(SILENCE_FLOOR_DBFS);
+  it("puts the pause bar between quiet speech and the gap between words", () => {
+    expect(PAUSE_DBFS).toBeLessThan(MEASURED.quietSpeech);
+    expect(PAUSE_DBFS).toBeGreaterThan(MEASURED.wordGap);
   });
 
-  it("puts genuine dead air below the floor", () => {
-    // ~-54 dBFS: near-digital-silence room tone, the only thing collapse may drop.
-    expect(frameRmsDbfs(toneFrame(64))).toBeLessThan(SILENCE_FLOOR_DBFS);
+  it("never lets the gap-collapse drop a frame of speech", () => {
+    // The collapse drops only frames below the floor; quiet speech is far above it.
+    expect(SILENCE_FLOOR_DBFS).toBeLessThan(MEASURED.quietSpeech);
+    expect(frameRmsDbfs(atDbfs(MEASURED.quietSpeech))).toBeGreaterThan(SILENCE_FLOOR_DBFS);
+  });
+
+  it("does collapse open-room dead air", () => {
+    expect(frameRmsDbfs(atDbfs(MEASURED.openRoomFloor))).toBeLessThan(SILENCE_FLOOR_DBFS);
+  });
+});
+
+describe("parsePauseDbfs", () => {
+  it("defaults when unset, blank or unreadable", () => {
+    expect(parsePauseDbfs(undefined)).toBe(PAUSE_DBFS);
+    expect(parsePauseDbfs(" ")).toBe(PAUSE_DBFS);
+    expect(parsePauseDbfs("quiet")).toBe(PAUSE_DBFS);
+    expect(parsePauseDbfs("-Infinity")).toBe(PAUSE_DBFS);
+  });
+
+  it("reads a level", () => {
+    expect(parsePauseDbfs(" -55 ")).toBe(-55);
   });
 });
 
@@ -350,5 +375,59 @@ describe("shouldRecoverStalledInput", () => {
         stallMs,
       })
     ).toBe(true);
+  });
+});
+
+describe("summarizeLevels", () => {
+  const loud = -20;
+  const quiet = PAUSE_DBFS - 10;
+
+  it("counts a pause only once it lasts 300ms, and each quiet run once", () => {
+    // 200ms gap (not a pause), then a 500ms gap (one pause), then a 300ms gap (one).
+    const levels = [loud, quiet, quiet, loud, quiet, quiet, quiet, quiet, quiet, loud, quiet, quiet, quiet];
+    const s = summarizeLevels(levels);
+    expect(s.pauses).toBe(2);
+    expect(s.frames).toBe(13);
+    expect(s.belowPausePct).toBe(Math.round((100 * 10) / 13));
+  });
+
+  it("shows a feed that is often quiet but never pauses", () => {
+    // Every other frame quiet: half the frames below the bar, no 300ms gap anywhere.
+    const levels = Array.from({ length: 600 }, (_, i) => (i % 2 ? quiet : loud));
+    const s = summarizeLevels(levels);
+    expect(s.belowPausePct).toBe(50);
+    expect(s.pauses).toBe(0);
+  });
+
+  it("reports percentiles in whole dBFS", () => {
+    const s = summarizeLevels(Array.from({ length: 10 }, (_, i) => -10 * (i + 1) - 0.4));
+    expect([s.p10, s.p50, s.p90]).toEqual([-90, -50, -10]);
+    expect(s.mutedPct).toBe(0);
+  });
+
+  it("keeps muted frames out of the percentiles, so a half-muted minute reads as its speech", () => {
+    const speech = Array.from({ length: 300 }, (_, i) => -30 - (i % 30)); // -30..-59
+    const halfMuted = [...Array<number>(300).fill(-Infinity), ...speech];
+    const s = summarizeLevels(halfMuted);
+    const t = summarizeLevels(speech);
+    expect([s.p10, s.p50, s.p90, s.belowPausePct]).toEqual([t.p10, t.p50, t.p90, t.belowPausePct]);
+    expect(s.frames).toBe(600); // the window is still the whole minute
+    expect(s.mutedPct).toBe(50);
+  });
+
+  it("still counts a muted stretch as a pause, since a swap can land there", () => {
+    expect(summarizeLevels([loud, -Infinity, -Infinity, -Infinity, loud]).pauses).toBe(1);
+  });
+
+  it("reads a fully muted minute as digital silence, not as numbers from nowhere", () => {
+    const s = summarizeLevels(Array<number>(600).fill(-Infinity));
+    expect(s).toMatchObject({ frames: 600, mutedPct: 100, belowPausePct: 0 });
+    expect([s.p10, s.p50, s.p90]).toEqual([DIGITAL_SILENCE_DBFS, DIGITAL_SILENCE_DBFS, DIGITAL_SILENCE_DBFS]);
+    expect(isDigitalSilence({ ...s, at: 0, pauseDbfs: PAUSE_DBFS, voiceDbfs: null })).toBe(true);
+  });
+
+  it("floors a live frame quieter than any bar at the digital-silence level", () => {
+    expect(summarizeLevels([-130]).p10).toBe(DIGITAL_SILENCE_DBFS);
+    expect(summarizeLevels([-130]).mutedPct).toBe(0);
   });
 });

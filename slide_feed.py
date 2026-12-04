@@ -14,6 +14,7 @@ reads, no asserts) so it can be imported in unit tests without a configured envi
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Dict, List, Optional, Protocol, runtime_checkable
@@ -22,13 +23,10 @@ from typing import Any, Dict, List, Optional, Protocol, runtime_checkable
 
 @dataclass(frozen=True)
 class FeedItem:
-    """One service item's parsed original-language slides, plus source-provided grounding.
+    """One service item's parsed original-language slides.
 
     ``slides_hash`` is precomputed (``proclaim_lib.slides_hash``) so consumers and replay
-    never recompute it. ``existing_translation`` is the source's own translation of the item
-    (e.g. Proclaim's translation screen), joined and unsegmented, or None — the translation
-    worker forwards it to the model as grounding. It lives on the item (rather than behind a
-    live feed method) so a recorded snapshot carries everything a consumer needs.
+    never recompute it.
     """
 
     item_id: str
@@ -36,7 +34,6 @@ class FeedItem:
     slides: List[str]
     item_kind: str
     slides_hash: str
-    existing_translation: Optional[str] = None
 
     def to_json(self) -> Dict[str, Any]:
         return {
@@ -45,7 +42,6 @@ class FeedItem:
             'slides': list(self.slides),
             'itemKind': self.item_kind,
             'slidesHash': self.slides_hash,
-            'existingTranslation': self.existing_translation,
         }
 
     @classmethod
@@ -56,7 +52,6 @@ class FeedItem:
             slides=list(data['slides']),
             item_kind=data['itemKind'],
             slides_hash=data['slidesHash'],
-            existing_translation=data.get('existingTranslation'),
         )
 
 
@@ -129,6 +124,17 @@ class FeedSnapshot:
             active_slide_index=data.get('activeSlideIndex'),
             seq=data.get('seq', 0),
         )
+
+
+def content_key(snap: FeedSnapshot) -> str:
+    """What makes two snapshots "the same": everything but ``seq``, which moves every poll.
+
+    The pusher sends only on a change (plus heartbeats) and the recorder writes only on a
+    change, both by this key.
+    """
+    body = snap.to_json()
+    body.pop('seq', None)
+    return json.dumps(body, sort_keys=True)
 
 
 @runtime_checkable

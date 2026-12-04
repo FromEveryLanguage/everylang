@@ -1,13 +1,15 @@
 import { useStrings } from './useLocale';
-import { normalizeSlideText } from './slideTranslation';
+import { normalizeSlideText, type SlideTranslationEntry } from './slideTranslation';
 
 export interface SlideReviewProps {
   slides: string[];
   languages: readonly string[];
   /** Current editable draft text, keyed by language then slide index. */
   drafts: Record<string, string[]>;
-  /** The translation currently saved as reviewed in the library (null if none). */
-  savedTexts: Record<string, (string | null)[]>;
+  /** The entry currently saved in the library (null if none). */
+  saved: Record<string, (SlideTranslationEntry | null)[]>;
+  /** The model's caveat on each draft (null if none), keyed like `drafts`. */
+  notes: Record<string, (string | null)[]>;
   editable: boolean;
   /** True while a network action (suggest/save) is in flight. */
   busy: boolean;
@@ -15,27 +17,33 @@ export interface SlideReviewProps {
   onSaveCell: (language: string, slideIndex: number) => void;
 }
 
-type CellState = 'reviewed' | 'unsaved' | 'empty';
+/**
+ * `savedDraft` is a library entry no person has approved: a machine draft that was put in the
+ * library in bulk (provenance `llm`). It is reused as-is like any saved entry, so the chip has
+ * to say so, and Save stays enabled: saving it unchanged is how a reviewer approves it.
+ */
+type CellState = 'saved' | 'savedDraft' | 'unsaved' | 'empty';
 
-function cellState(draft: string, savedText: string | null): CellState {
+function cellState(draft: string, saved: SlideTranslationEntry | null): CellState {
   if (draft.trim() === '') return 'empty';
-  if (savedText !== null && normalizeSlideText(savedText) === normalizeSlideText(draft)) {
-    return 'reviewed';
+  if (saved !== null && normalizeSlideText(saved.text) === normalizeSlideText(draft)) {
+    return saved.provenance === 'llm' ? 'savedDraft' : 'saved';
   }
   return 'unsaved';
 }
 
 /**
  * Pure grid for reviewing/editing slide translations: one row per slide, one column
- * per target language, plus the source text. Each cell shows the draft translation,
- * a saved/unsaved status chip, and a per-cell Save button. All data and persistence
- * are owned by the container.
+ * per target language, plus the source text. Each cell shows the model's note (if any),
+ * the draft translation, a saved/unsaved status chip, and a per-cell Save button. All data
+ * and persistence are owned by the container.
  */
 export function SlideReview({
   slides,
   languages,
   drafts,
-  savedTexts,
+  saved,
+  notes,
   editable,
   busy,
   onDraftChange,
@@ -68,10 +76,13 @@ export function SlideReview({
               <td className="p-2 whitespace-pre-wrap text-gray-700 dark:text-gray-300">{slide}</td>
               {languages.map((language) => {
                 const draft = drafts[language]?.[slideIndex] ?? '';
-                const savedText = savedTexts[language]?.[slideIndex] ?? null;
-                const state = cellState(draft, savedText);
+                const state = cellState(draft, saved[language]?.[slideIndex] ?? null);
+                const note = notes[language]?.[slideIndex];
                 return (
                   <td key={language} className="p-2">
+                    {note && (
+                      <p className="mb-1 text-xs text-amber-800 dark:text-amber-300">📝 {note}</p>
+                    )}
                     <textarea
                       aria-label={`${language} slide ${slideIndex + 1}`}
                       className="w-full min-h-[3rem] rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 p-1 text-sm resize-y disabled:opacity-60"
@@ -80,9 +91,14 @@ export function SlideReview({
                       onChange={(e) => onDraftChange(language, slideIndex, e.target.value)}
                     />
                     <div className="mt-1 flex items-center gap-2">
-                      {state === 'reviewed' && (
+                      {state === 'saved' && (
                         <span className="text-xs font-medium text-green-700 dark:text-green-400">
-                          ✓ {s.statusReviewed}
+                          ✓ {s.statusSaved}
+                        </span>
+                      )}
+                      {state === 'savedDraft' && (
+                        <span className="text-xs font-medium text-sky-700 dark:text-sky-400">
+                          {s.statusSavedDraft}
                         </span>
                       )}
                       {state === 'unsaved' && (
@@ -94,7 +110,7 @@ export function SlideReview({
                         <button
                           type="button"
                           className="ml-auto px-2 py-0.5 rounded bg-blue-500 text-white text-xs hover:bg-blue-600 disabled:opacity-40"
-                          disabled={busy || state !== 'unsaved'}
+                          disabled={busy || (state !== 'unsaved' && state !== 'savedDraft')}
                           onClick={() => onSaveCell(language, slideIndex)}
                         >
                           {s.save}

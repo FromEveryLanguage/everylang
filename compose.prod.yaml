@@ -1,6 +1,11 @@
+# Required here, not defaulted: Compose would otherwise name the project after the checkout's
+# directory, and a second deployment cloned under the same name would replace this one's
+# containers and share its Y-Sweet data volume.
+name: ${COMPOSE_PROJECT_NAME:?set COMPOSE_PROJECT_NAME in .env (see template-.env)}
+
 services:
   y-sweet:
-    command: ["npx", "y-sweet@0.9.1", "serve", "--prod", "/data", "--host", "0.0.0.0", "--url-prefix", "https://dev7.kenarnold.org"]
+    command: ["npx", "y-sweet@0.9.1", "serve", "--prod", "/data", "--host", "0.0.0.0", "--url-prefix", "${Y_SWEET_URL_PREFIX:-https://sync.fromeverylanguage.com}"]
 
   app:
     environment:

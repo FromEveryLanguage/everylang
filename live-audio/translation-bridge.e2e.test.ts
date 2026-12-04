@@ -1,5 +1,6 @@
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { InputLevelMinute } from "../src/liveAudioLevels.ts";
 
 /**
  * End-to-end tests for the *wiring*, not the pure helpers.
@@ -355,7 +356,12 @@ class FakeAudioSource {
     this.channels = channels;
   }
 
-  async captureFrame(): Promise<void> {}
+  /** First sample of every frame published, in order: tests tag each socket's audio by it. */
+  static published: number[] = [];
+
+  async captureFrame(frame: FakeAudioFrame): Promise<void> {
+    FakeAudioSource.published.push(frame.data[0]);
+  }
 }
 
 vi.mock("@livekit/rtc-node", () => ({
@@ -436,7 +442,7 @@ vi.mock("ws", () => ({ default: FakeGeminiSocket }));
 
 // ---------------------------------------------------------------------------
 
-const { TranslationBridge, SILENCE_THRESHOLD_DBFS, SILENCE_GATING_OFF_DBFS } = await import(
+const { TranslationBridge, PAUSE_DBFS, SILENCE_THRESHOLD_DBFS, SILENCE_GATING_OFF_DBFS } = await import(
   "./translation-bridge.ts"
 );
 
@@ -458,7 +464,7 @@ async function speak(track: FakeRemoteTrack, count = 3): Promise<void> {
 }
 
 /**
- * A 100ms frame loud enough to read as *voice* (~-18 dBFS, well above the -30 voice bar),
+ * A 100ms frame loud enough to read as *voice* (~-18 dBFS, well above the voice bar),
  * as opposed to the all-zero `FakeAudioFrame()` an open mic streams during a pause. The
  * silence-gating path only cares about this distinction: voice resets the suspend clock,
  * true silence does not.
@@ -524,6 +530,7 @@ describe("TranslationBridge (end-to-end, faked LiveKit + Gemini)", () => {
     vi.useFakeTimers();
     FakeGeminiSocket.instances = [];
     lastRoom = null;
+    FakeAudioSource.published = [];
   });
 
   afterEach(() => {
@@ -1019,6 +1026,35 @@ describe("TranslationBridge (end-to-end, faked LiveKit + Gemini)", () => {
     await bridge.stop();
   });
 
+  it("hands the once-a-minute input level to onInputLevel, for /status", async () => {
+    const levels: InputLevelMinute[] = [];
+    const { bridge, seated: mic } = await boot((room) => room.seatOrganizer(ORGANIZER), {
+      writesSourceTranscript: true,
+      onInputLevel: (entry) => levels.push(entry),
+    });
+
+    await speakVoice(mic, 3);
+    await holdSilence(mic, 61_000);
+    // One summary per minute, carrying the bars it was measured against. Gating is off
+    // here, so there is no voice bar to draw.
+    expect(levels.length).toBe(1);
+    expect(levels[0]).toMatchObject({ pauseDbfs: PAUSE_DBFS, voiceDbfs: null });
+    expect(levels[0].frames).toBeGreaterThan(3);
+    expect(typeof levels[0].at).toBe("number");
+    await bridge.stop();
+  });
+
+  it("does not report input levels from a bridge that isn't the source transcriber", async () => {
+    // Every bridge hears the same input; one copy is enough.
+    const levels: InputLevelMinute[] = [];
+    const { bridge, seated: mic } = await boot((room) => room.seatOrganizer(ORGANIZER), {
+      onInputLevel: (entry) => levels.push(entry),
+    });
+    await holdSilence(mic, 61_000);
+    expect(levels).toEqual([]);
+    await bridge.stop();
+  });
+
   it("asks Gemini to detect the spoken language rather than naming it", async () => {
     // Gemini Live Translate has no source-language field — it detects the input itself,
     // which is exactly what lets a non-English speaker work at all. If a future setup
@@ -1040,5 +1076,230 @@ describe("TranslationBridge (end-to-end, faked LiveKit + Gemini)", () => {
     ]);
     expect((translationConfig as { targetLanguageCode: string }).targetLanguageCode).toBe("fr");
     await bridge.stop();
+  });
+
+  describe("Gemini errors in health (for the /status tile)", () => {
+    /** Make a fake socket's close carry a reason, as a real Gemini close frame may. */
+    const closeWithReason = (socket: FakeGeminiSocket, code: number, reason: string) => {
+      socket.close = function (this: FakeGeminiSocket) {
+        this.readyState = 3;
+        this.emit("close", code, Buffer.from(reason));
+      };
+    };
+
+    it("reports a billing refusal, and clears it once a session sets up", async () => {
+      const { bridge, seated: mic } = await boot((room) => room.seatOrganizer(ORGANIZER));
+      const [old] = FakeGeminiSocket.instances;
+      await speakVoice(mic, 1);
+      old.readyState = 3;
+      old.emit("close", 1011, Buffer.from("Your prepayment credits are depleted."));
+      expect(bridge.health().lastGeminiError).toMatchObject({ code: 1011, kind: "billing" });
+
+      await vi.advanceTimersByTimeAsync(50); // the reconnect sets up
+      expect(bridge.health().lastGeminiError).toBeNull();
+      await bridge.stop();
+    });
+
+    it("doesn't report a socket the bridge closed itself, whatever its close frame says", async () => {
+      const { bridge, seated: mic } = await boot((room) => room.seatOrganizer(ORGANIZER));
+      const [old] = FakeGeminiSocket.instances;
+      await speakVoice(mic, 1);
+      // A goAway swap: the bridge closes the old socket once it has drained.
+      closeWithReason(old, 1000, "Client closed the connection");
+      old.emit("message", Buffer.from(JSON.stringify({ goAway: { timeLeft: "50s" } })));
+      await vi.advanceTimersByTimeAsync(50);
+      expect(FakeGeminiSocket.instances).toHaveLength(2);
+      await speak(mic, 3); // a pause: the swap
+      await vi.advanceTimersByTimeAsync(6_100); // the drain times out
+      expect(old.readyState).toBe(3);
+      expect(bridge.health().lastGeminiError).toBeNull();
+
+      // And stopping: the bridge closes the active one.
+      closeWithReason(FakeGeminiSocket.instances[1], 1000, "Client closed the connection");
+      await bridge.stop();
+      expect(bridge.health().lastGeminiError).toBeNull();
+    });
+
+    it("doesn't report a session ending on schedule after its goAway", async () => {
+      const { bridge, seated: mic } = await boot((room) => room.seatOrganizer(ORGANIZER));
+      const [old] = FakeGeminiSocket.instances;
+      await speakVoice(mic, 1);
+      old.emit("message", Buffer.from(JSON.stringify({ goAway: { timeLeft: "1s" } })));
+      // Gemini ends it before the replacement has set up.
+      old.readyState = 3;
+      old.emit("close", 1000, Buffer.from("Session duration limit reached"));
+      expect(bridge.health().lastGeminiError).toBeNull();
+      await bridge.stop();
+    });
+  });
+
+  describe("Gemini session swaps (goAway)", () => {
+    /**
+     * Translated audio from a socket, tagged so the published stream shows its source.
+     * The tag is the sample value, so it's also the loudness: 1000 (~-30 dBFS) is
+     * voiced, and a tag of 1 (~-90 dBFS) is the silence the model also streams.
+     */
+    const sayFrom = (socket: FakeGeminiSocket, tag: number) => {
+      const pcm = Buffer.from(new Int16Array(240).fill(tag).buffer);
+      socket.deliver({ serverContent: { modelTurn: { parts: [{ inlineData: { data: pcm.toString("base64") } }] } } });
+    };
+    const goAway = (socket: FakeGeminiSocket, timeLeft: string) =>
+      socket.emit("message", Buffer.from(JSON.stringify({ goAway: { timeLeft } })));
+
+    async function bootWithEvents() {
+      const events: Array<{ event: string; props: Record<string, unknown> }> = [];
+      const booted = await boot((room) => room.seatOrganizer(ORGANIZER), {
+        recordEvent: (event: string, props: Record<string, unknown>) => events.push({ event, props }),
+      });
+      return { ...booted, events };
+    }
+
+    it("holds the replacement until the speaker pauses, then lets the old session finish", async () => {
+      const { bridge, seated: mic, events } = await bootWithEvents();
+      const [old] = FakeGeminiSocket.instances;
+      await speakVoice(mic, 2);
+
+      goAway(old, "50s");
+      await vi.advanceTimersByTimeAsync(50); // replacement opens and sets up
+      const replacement = FakeGeminiSocket.instances[1];
+      expect(replacement.setups).toHaveLength(1);
+
+      // Mid-sentence: the replacement is ready but must not take the input yet.
+      await speakVoice(mic, 5);
+      expect(replacement.audioFramesReceived).toHaveLength(0);
+      const oldHeard = old.audioFramesReceived.length;
+
+      // A pause (300ms of quiet) → the input moves over, starting with the quiet frames.
+      await speak(mic, 3);
+      await speakVoice(mic, 2);
+      expect(events.find((e) => e.event === "gemini_swapped")?.props.at).toBe("pause");
+      expect(replacement.audioFramesReceived.length).toBeGreaterThanOrEqual(2);
+      expect(old.audioFramesReceived.length).toBeLessThanOrEqual(oldHeard + 3);
+
+      // The old session is still open and its last words are published, not dropped...
+      expect(old.readyState).toBe(FakeGeminiSocket.OPEN);
+      sayFrom(old, 1000);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(FakeAudioSource.published).toEqual([1000]);
+
+      // ...until the replacement starts speaking; then the old one is closed.
+      sayFrom(replacement, 2000);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(FakeAudioSource.published).toEqual([1000, 2000]);
+      expect(old.readyState).not.toBe(FakeGeminiSocket.OPEN);
+      expect(events.find((e) => e.event === "gemini_drain_ended")?.props.reason).toBe("replacement_audio");
+      await bridge.stop();
+    });
+
+    it("keeps draining through the replacement's silent chunks, and ends on its first voiced one", async () => {
+      // The translate model streams silence as well as speech. A fresh session's first
+      // chunk can be silent, and ending the drain on it would close the old session
+      // with its last words still unsaid.
+      const { bridge, seated: mic, events } = await bootWithEvents();
+      const [old] = FakeGeminiSocket.instances;
+      goAway(old, "50s");
+      await vi.advanceTimersByTimeAsync(50);
+      const replacement = FakeGeminiSocket.instances[1];
+      await speak(mic, 3); // pause → swap; old drains
+
+      sayFrom(replacement, 1); // silence from the new session
+      sayFrom(old, 1000); // the old session's last words, still arriving
+      await vi.advanceTimersByTimeAsync(10);
+      expect(old.readyState).toBe(FakeGeminiSocket.OPEN);
+      // Its silence isn't spliced into the old session's tail either.
+      expect(FakeAudioSource.published).toEqual([1000]);
+
+      sayFrom(replacement, 2000);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(old.readyState).not.toBe(FakeGeminiSocket.OPEN);
+      expect(FakeAudioSource.published).toEqual([1000, 2000]);
+      expect(events.find((e) => e.event === "gemini_drain_ended")?.props).toMatchObject({
+        reason: "replacement_audio",
+        audioChunks: 1,
+        replacementSilentChunks: 1,
+      });
+
+      // Drain over: the new session's silence is published like any other audio.
+      sayFrom(replacement, 1);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(FakeAudioSource.published).toEqual([1000, 2000, 1]);
+      await bridge.stop();
+    });
+
+    it("a simulated goAway (the chaos route) drives the same swap as a real one", async () => {
+      const { bridge, seated: mic, events } = await bootWithEvents();
+      bridge.simulateGoAway(50_000);
+      await vi.advanceTimersByTimeAsync(50);
+      await speak(mic, 3);
+      expect(events.map((e) => e.event)).toContain("gemini_goaway_simulated");
+      expect(events.find((e) => e.event === "gemini_swapped")?.props.at).toBe("pause");
+      await bridge.stop();
+    });
+
+    it("swaps at the deadline when the speaker never pauses", async () => {
+      const { bridge, seated: mic, events } = await bootWithEvents();
+      const [old] = FakeGeminiSocket.instances;
+      goAway(old, "15s"); // deadline = 15s - 10s margin = 5s
+      await vi.advanceTimersByTimeAsync(50);
+      const replacement = FakeGeminiSocket.instances[1];
+
+      for (let i = 0; i < 40; i++) {
+        mic.push(voiceFrame());
+        await vi.advanceTimersByTimeAsync(100);
+      }
+      expect(replacement.audioFramesReceived).toHaveLength(0);
+      for (let i = 0; i < 15; i++) {
+        mic.push(voiceFrame());
+        await vi.advanceTimersByTimeAsync(100);
+      }
+      expect(events.find((e) => e.event === "gemini_swapped")?.props.at).toBe("deadline");
+      expect(replacement.audioFramesReceived.length).toBeGreaterThan(0);
+      await bridge.stop();
+    });
+
+    it("hands over at once if the old session dies while the replacement waits", async () => {
+      const { bridge, seated: mic, events } = await bootWithEvents();
+      const [old] = FakeGeminiSocket.instances;
+      goAway(old, "50s");
+      await vi.advanceTimersByTimeAsync(50);
+      const replacement = FakeGeminiSocket.instances[1];
+
+      old.close();
+      await speakVoice(mic, 2);
+      expect(events.find((e) => e.event === "gemini_swapped")?.props.at).toBe("old_closed");
+      expect(replacement.audioFramesReceived).toHaveLength(2);
+      // No third socket: the ready replacement was used, not a fresh reconnect.
+      expect(FakeGeminiSocket.instances).toHaveLength(2);
+      await bridge.stop();
+    });
+
+    it("closes the old session after a bounded drain even if the replacement stays quiet", async () => {
+      const { bridge, seated: mic, events } = await bootWithEvents();
+      const [old] = FakeGeminiSocket.instances;
+      goAway(old, "50s");
+      await vi.advanceTimersByTimeAsync(50);
+      await speak(mic, 3); // pause → swap
+      expect(old.readyState).toBe(FakeGeminiSocket.OPEN);
+
+      await vi.advanceTimersByTimeAsync(6_100);
+      expect(old.readyState).not.toBe(FakeGeminiSocket.OPEN);
+      expect(events.find((e) => e.event === "gemini_drain_ended")?.props.reason).toBe("timeout");
+      await bridge.stop();
+    });
+
+    it("stop() closes a waiting replacement and a draining session — no paid-for leftovers", async () => {
+      const { bridge, seated: mic } = await bootWithEvents();
+      const [old] = FakeGeminiSocket.instances;
+      goAway(old, "50s");
+      await vi.advanceTimersByTimeAsync(50);
+      await speak(mic, 3); // swap: old drains, replacement active
+      goAway(FakeGeminiSocket.instances[1], "50s");
+      await vi.advanceTimersByTimeAsync(50); // a third socket now waits as standby
+
+      await bridge.stop();
+      for (const socket of FakeGeminiSocket.instances) {
+        expect(socket.readyState).not.toBe(FakeGeminiSocket.OPEN);
+      }
+    });
   });
 });

@@ -26,7 +26,6 @@ ITEMS = {
         slides=['Welcome to the service', 'Please stand'],
         item_kind='Content',
         slides_hash=slides_hash(['Welcome to the service', 'Please stand']),
-        existing_translation=None,
     ),
     'song1': FeedItem(
         item_id='song1',
@@ -36,7 +35,6 @@ ITEMS = {
         slides_hash=slides_hash(
             ['Amazing grace, how sweet the sound', 'That saved a wretch like me']
         ),
-        existing_translation=None,
     ),
     'sermon': FeedItem(
         item_id='sermon',
@@ -46,7 +44,6 @@ ITEMS = {
         slides_hash=slides_hash(
             ['Consider the lilies of the field', 'They neither toil nor spin']
         ),
-        existing_translation=None,
     ),
 }
 
