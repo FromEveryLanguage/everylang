@@ -127,6 +127,16 @@ export interface AppStrings {
   statusLiveAudioBilling: string;
   /** Live-audio tile when Gemini keeps failing for any other reason. */
   statusLiveAudioError: string;
+  /** Slide-translation progress on /status (src/TranslationProgress.tsx). */
+  statusSlidesTitle: string;
+  statusSlidesNotReporting: string;
+  /** {done} {total} {drafted} {reused} {noText} */
+  statusSlidesSummary: string;
+  statusSlidesFailed: string;
+  statusSlidesPartial: string;
+  statusSlidesUntranslated: string;
+  /** {n} */
+  statusSlidesRepeated: string;
   /** Sound-board level chart on /status (src/InputLevels.tsx). */
   statusInputLevelsTitle: string;
   statusInputLevelsEmpty: string;
@@ -301,6 +311,13 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     statusUpdatePending: 'Update pending — restart the service',
     statusLiveAudioBilling: 'Gemini billing problem — check AI Studio credits',
     statusLiveAudioError: 'Gemini error',
+    statusSlidesTitle: 'Slide translation',
+    statusSlidesNotReporting: 'Translate-ahead hasn’t run in this session yet.',
+    statusSlidesSummary: '{done} of {total} items translated · {drafted} drafted, {reused} reused · {noText} without text',
+    statusSlidesFailed: 'last run failed',
+    statusSlidesPartial: 'partly translated',
+    statusSlidesUntranslated: 'not translated',
+    statusSlidesRepeated: 'translated {n} times',
     statusInputLevelsTitle: 'Sound board input',
     statusInputLevelsEmpty: 'No input level reported yet. A reading arrives once a minute while the translator is running.',
     statusInputLevelsLastMinute: 'Last minute',
@@ -463,6 +480,13 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     statusUpdatePending: 'Mise à jour en attente — redémarrez le service',
     statusLiveAudioBilling: 'Problème de facturation Gemini — vérifiez les crédits AI Studio',
     statusLiveAudioError: 'Erreur Gemini',
+    statusSlidesTitle: 'Traduction des diapositives',
+    statusSlidesNotReporting: 'La traduction anticipée n’a pas encore tourné pour cette session.',
+    statusSlidesSummary: '{done} éléments traduits sur {total} · {drafted} rédigés, {reused} réutilisés · {noText} sans texte',
+    statusSlidesFailed: 'dernier essai échoué',
+    statusSlidesPartial: 'traduit en partie',
+    statusSlidesUntranslated: 'non traduit',
+    statusSlidesRepeated: 'traduit {n} fois',
     statusInputLevelsTitle: 'Entrée de la table de mixage',
     statusInputLevelsEmpty: 'Aucun niveau d’entrée pour l’instant. Une mesure arrive chaque minute pendant que le traducteur tourne.',
     statusInputLevelsLastMinute: 'Dernière minute',
@@ -625,6 +649,13 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     statusUpdatePending: 'Actualización pendiente — reinicie el servicio',
     statusLiveAudioBilling: 'Problema de facturación de Gemini — revise los créditos de AI Studio',
     statusLiveAudioError: 'Error de Gemini',
+    statusSlidesTitle: 'Traducción de diapositivas',
+    statusSlidesNotReporting: 'La traducción anticipada aún no se ha ejecutado en esta sesión.',
+    statusSlidesSummary: '{done} de {total} elementos traducidos · {drafted} redactados, {reused} reutilizados · {noText} sin texto',
+    statusSlidesFailed: 'el último intento falló',
+    statusSlidesPartial: 'traducido en parte',
+    statusSlidesUntranslated: 'sin traducir',
+    statusSlidesRepeated: 'traducido {n} veces',
     statusInputLevelsTitle: 'Entrada de la mesa de sonido',
     statusInputLevelsEmpty: 'Aún no hay nivel de entrada. Llega una medición por minuto mientras el traductor está en marcha.',
     statusInputLevelsLastMinute: 'Último minuto',
@@ -787,6 +818,13 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     statusUpdatePending: 'Gen yon mizajou k ap tann — rekòmanse sèvis la',
     statusLiveAudioBilling: 'Pwoblèm peman Gemini — tcheke kredi AI Studio yo',
     statusLiveAudioError: 'Erè Gemini',
+    statusSlidesTitle: 'Tradiksyon dyapozitiv',
+    statusSlidesNotReporting: 'Tradiksyon davans lan poko janm mache nan sesyon sa a.',
+    statusSlidesSummary: '{done} sou {total} eleman tradui · {drafted} redije, {reused} reitilize · {noText} san tèks',
+    statusSlidesFailed: 'dènye esè a echwe',
+    statusSlidesPartial: 'tradui an pati',
+    statusSlidesUntranslated: 'pa tradui',
+    statusSlidesRepeated: 'tradui {n} fwa',
     statusInputLevelsTitle: 'Antre tab son an',
     statusInputLevelsEmpty: 'Poko gen nivo antre. Yon mezi rive chak minit pandan tradiktè a ap mache.',
     statusInputLevelsLastMinute: 'Dènye minit',

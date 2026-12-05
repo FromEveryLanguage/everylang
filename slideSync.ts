@@ -25,6 +25,11 @@ import {
   type SlideTranslationLookup,
 } from './src/slideTranslation.ts';
 import type { PerSlideTranslation } from './src/slideItemTranslation.ts';
+import {
+  readTranslateAheadReport,
+  TRANSLATE_AHEAD_STATUS_KEY,
+  type TranslateAheadReport,
+} from './src/translationProgress.ts';
 
 // --- The wire shape (FeedSnapshot.to_json() in slide_feed.py) ------------------------
 
@@ -269,6 +274,7 @@ export class TranslateAhead {
     const map = this.doc.getMap<SlideTranslationEntry>('slideTranslations');
     for (let item = this.nextPending(); item; item = this.nextPending()) {
       this.attempted.set(item.itemId, item.slidesHash);
+      let ok = false;
       try {
         const translations = await this.translate({
           slides: item.slides,
@@ -279,6 +285,7 @@ export class TranslateAhead {
             map.get(slideTranslationKey(language, slideText)),
         });
         if (!translations) continue;
+        ok = true;
         fillMissingTranslations(this.doc, item.slides, translations);
         // Songs come back week after week: keeping their translations makes the next singing
         // reuse this text rather than pay for a new draft that may read differently. Sermon
@@ -296,7 +303,10 @@ export class TranslateAhead {
           );
         }
       } catch (err) {
+        ok = false;
         this.onError(err);
+      } finally {
+        recordRun(this.doc, this.languages, item.itemId, item.slidesHash, ok);
       }
     }
   }
@@ -317,6 +327,39 @@ export class TranslateAhead {
     }
     return null;
   }
+}
+
+/**
+ * File one run in `status.translateAhead` for /status: a failure writes nothing else to the
+ * doc, and a repeat replaces the item's conversation, so neither would show otherwise. The
+ * counts are read back from the doc rather than kept here, so a restart or a second server
+ * adds to them instead of starting over; an edit to the slides starts them over.
+ */
+export function recordRun(
+  doc: Y.Doc,
+  languages: readonly string[],
+  itemId: string,
+  slidesHash: string,
+  ok: boolean,
+  now: number = Date.now(),
+): void {
+  const status = doc.getMap<unknown>('status');
+  const prior = readTranslateAheadReport(status.get(TRANSLATE_AHEAD_STATUS_KEY));
+  const before = prior?.items[itemId]?.slidesHash === slidesHash ? prior.items[itemId] : undefined;
+  const report: TranslateAheadReport = {
+    languages: [...languages],
+    items: {
+      ...prior?.items,
+      [itemId]: {
+        slidesHash,
+        runs: (before?.runs ?? 0) + 1,
+        failures: (before?.failures ?? 0) + (ok ? 0 : 1),
+        ok,
+        at: now,
+      },
+    },
+  };
+  status.set(TRANSLATE_AHEAD_STATUS_KEY, report);
 }
 
 /** Item ids in the order worth translating them: active, then upcoming, then past. */

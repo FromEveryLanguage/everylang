@@ -8,6 +8,7 @@ import { clearSessionPin, fetchSessionWriters, pinSession, type WriterSighting }
 import type { CurrentSession } from './sessionCurrent';
 import { readLiveAudioProblem } from './liveAudioStatus';
 import { InputLevels } from './InputLevels';
+import { TranslationProgress } from './TranslationProgress';
 
 /**
  * Session status / admin page: what an operator opens when something already sounds
@@ -309,6 +310,8 @@ export interface StatusViewProps {
   liveTranscripts?: ReactNode;
   /** The sound board's input level chart (InputLevels.tsx); a slot for the same reason. */
   inputLevels?: ReactNode;
+  /** Translate-ahead's progress through the show (TranslationProgress.tsx); a slot likewise. */
+  slideTranslation?: ReactNode;
   /** This device's stored write key, or null when it has none. */
   writeKey?: string | null;
   /**
@@ -328,6 +331,7 @@ export function StatusView({
   statusEntries,
   liveTranscripts,
   inputLevels,
+  slideTranslation,
   writeKey = null,
   onWriteKeyChange,
   sessionControl,
@@ -408,6 +412,14 @@ export function StatusView({
             })}
           </div>
         </section>
+
+        {/* Whether translate-ahead is keeping up with what Proclaim is feeding. */}
+        {slideTranslation && (
+          <section className={sectionClass}>
+            <h2 className={sectionTitleClass}>{s.statusSlidesTitle}</h2>
+            {slideTranslation}
+          </section>
+        )}
 
         {/* Live transcripts — real end-to-end liveness, read from the transcript Y.Texts. */}
         <section className={sectionClass}>
@@ -540,6 +552,7 @@ export function StatusViewContainer() {
       statusEntries={statusEntries}
       liveTranscripts={<TranscriptHealth />}
       inputLevels={<InputLevels />}
+      slideTranslation={<TranslationProgress />}
       writeKey={writeKey}
       onWriteKeyChange={(key) => {
         setWriteKey(key);
