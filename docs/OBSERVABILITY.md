@@ -164,7 +164,6 @@ layout component) is where these signals surface for an operator. Current state:
   renders it, including the "update pending — restart the service" flag. It is the first
   `status`-map producer and the pattern the others should copy. The Server / bridges /
   broadcaster tiles are still placeholders awaiting the rest of #72's heartbeat producers.
-- **Preflight canary (skeleton).** Placeholder; no end-to-end check runs yet.
 
 ## Next steps (roughly in order of effort)
 
@@ -181,5 +180,6 @@ layout component) is where these signals surface for an operator. Current state:
    the `status` Y.Map so the remaining skeleton tiles turn real (the Proclaim service already does). Broadcaster presence
    specifically needs LiveKit `listParticipants` (source #3); the current status endpoint lists only
    translators, so this wants a small new endpoint or field.
-4. **Preflight canary** — a ~30 s end-to-end check run before a service; the `simulateScenario` hook
-   on the session manager is a starting point, but wiring a real canary is a feature, not a wire-up.
+
+A scripted pre-service canary was planned here and dropped: [SMOKE_TEST.md](SMOKE_TEST.md) is
+the pre-service check, and `/status` is for when something already sounds wrong.

@@ -115,10 +115,7 @@ export interface AppStrings {
   // Status / admin page (skeleton for #72)
   statusTitle: string;
   statusHealthTitle: string;
-  statusHealthPlaceholder: string;
   statusNotReporting: string;
-  statusCanaryTitle: string;
-  statusCanaryPlaceholder: string;
   statusExportTitle: string;
   statusExportDescription: string;
   statusTranscriptsTitle: string;
@@ -293,10 +290,7 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     statusWritersStandby: 'standby (not shown)',
     statusTitle: 'Session status',
     statusHealthTitle: 'Component health',
-    statusHealthPlaceholder: 'Live component heartbeats will appear here.',
     statusNotReporting: 'Not yet reporting',
-    statusCanaryTitle: 'Preflight canary',
-    statusCanaryPlaceholder: 'A pre-service end-to-end check will run here.',
     statusExportTitle: 'Session export',
     statusExportDescription:
       'Download this session’s notes, slide translations, and live transcripts as a single readable HTML file.',
@@ -458,10 +452,7 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     statusWritersStandby: 'en attente (non affiché)',
     statusTitle: 'État de la session',
     statusHealthTitle: 'État des composants',
-    statusHealthPlaceholder: 'L’état en direct des composants apparaîtra ici.',
     statusNotReporting: 'Pas encore de données',
-    statusCanaryTitle: 'Vérification préalable',
-    statusCanaryPlaceholder: 'Un contrôle de bout en bout avant le service s’exécutera ici.',
     statusExportTitle: 'Exporter la session',
     statusExportDescription:
       'Téléchargez les notes, les traductions de diapositives et les transcriptions en direct de cette session dans un seul fichier HTML lisible.',
@@ -623,10 +614,7 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     statusWritersStandby: 'en espera (no se muestra)',
     statusTitle: 'Estado de la sesión',
     statusHealthTitle: 'Estado de los componentes',
-    statusHealthPlaceholder: 'El estado en vivo de los componentes aparecerá aquí.',
     statusNotReporting: 'Sin datos todavía',
-    statusCanaryTitle: 'Verificación previa',
-    statusCanaryPlaceholder: 'Aquí se ejecutará una comprobación de extremo a extremo antes del servicio.',
     statusExportTitle: 'Exportar sesión',
     statusExportDescription:
       'Descargue las notas, las traducciones de diapositivas y las transcripciones en vivo de esta sesión en un solo archivo HTML legible.',
@@ -788,10 +776,7 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     statusWritersStandby: 'an atant (pa parèt)',
     statusTitle: 'Estati sesyon an',
     statusHealthTitle: 'Estati konpozan yo',
-    statusHealthPlaceholder: 'Estati konpozan yo an dirèk ap parèt isit la.',
     statusNotReporting: 'Poko gen done',
-    statusCanaryTitle: 'Tchèk anvan sèvis la',
-    statusCanaryPlaceholder: 'Yon tchèk konplè anvan sèvis la ap fèt isit la.',
     statusExportTitle: 'Ekspòte sesyon an',
     statusExportDescription:
       'Telechaje nòt yo, tradiksyon dyapozitiv yo, ak transkripsyon an dirèk sesyon sa a nan yon sèl fichye HTML ki fasil pou li.',

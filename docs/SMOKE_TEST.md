@@ -66,7 +66,9 @@ an incident happens that this list would not have caught, add a line.
 ## 3b. Current session (#111)
 
 - [ ] `/status` "Current session" names the doc this browser is on, and says where it came
-      from (pinned / proposed / today's date).
+      from (pinned / proposed / today's date). It is collapsed to that one line unless
+      something needs attention (a pin, a failed pin change, a writer elsewhere or reporting
+      a problem); click it to see the writers and the pin control.
 - [ ] "Who is writing where" lists the Proclaim service and the editor browsers, all green
       (same doc). Any amber row is a component writing somewhere else — fix that first.
 - [ ] Pin a scratch doc from `/status`, reload a viewer: it lands on the pinned doc. Clear
