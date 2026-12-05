@@ -112,11 +112,14 @@ export class SlideLibrary {
     const snapshot: LibraryFile = { version: 1, entries: this.list() };
     const serialized = JSON.stringify(snapshot, null, 2);
     // Chain writes so the file is never written by two upserts at once.
+    // But catch errors so one failure doesn't break the chain.
     this.writeChain = this.writeChain.then(async () => {
       await fs.mkdir(path.dirname(this.filePath), { recursive: true });
       const tmp = `${this.filePath}.${process.pid}.tmp`;
       await fs.writeFile(tmp, serialized, 'utf-8');
       await fs.rename(tmp, this.filePath);
+    }).catch((err) => {
+      console.error('Failed to persist slide library', err);
     });
     return this.writeChain;
   }
