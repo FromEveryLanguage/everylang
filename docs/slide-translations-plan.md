@@ -407,8 +407,8 @@ fix mid-service, which is noise they can't act on. What replaced it:
   saving it unchanged is how a reviewer approves it. Old library files keep their
   `status`/`reviewedAt` fields on disk; nothing reads them.
 - Translate-ahead keeps doing what the seed did, for songs only (`TranslateAhead` in
-  `slideSync.ts`): a song draft it writes into the day's doc is also added to the library as
-  `llm`, where the library has no entry for that text. So a song is drafted once, and
+  `slideSync.ts`): what the day's doc holds for a song is also added to the library, with its
+  provenance (normally `llm`), where the library has no entry for that text. So a song is drafted once, and
   every later service sings from that draft until a reviewer changes it. Without this,
   each service's new doc paid for a new draft that could read differently from last
   week's. Sermon slides and announcements are left out: they don't come back, and they

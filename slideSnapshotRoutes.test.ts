@@ -255,6 +255,25 @@ describe('POST /api/proclaim/snapshot', () => {
     expect(reloaded.list()).toHaveLength(4);
   });
 
+  it('keeps a song line the doc already had from another item', async () => {
+    const libraryPath = path.join(dir, 'library.json');
+    const library = new SlideLibrary(libraryPath);
+    await library.load();
+    const base = await serve('enforce', () => {}, library);
+    // The talk is active, so it is drafted first and puts the shared line in the doc.
+    const talk = { itemId: 'talk', title: 'Talk', slides: ['Grace'], itemKind: 'Content', slidesHash: 't1' };
+    const song = { itemId: 'song', title: 'Song', slides: ['Grace', 'Verse'], itemKind: 'SongLyrics', slidesHash: 's1' };
+    await post(base, { snapshot: onAir({ order: ['talk', 'song'], items: { talk, song }, activeItemId: 'talk' }) });
+    await vi.waitFor(() => expect(translate).toHaveBeenCalledTimes(2));
+
+    const reloaded = new SlideLibrary(libraryPath);
+    await vi.waitFor(async () => {
+      await reloaded.load();
+      expect(reloaded.lookup('French', 'Grace')).toEqual({ text: 'French:Grace', provenance: 'llm' });
+    });
+    expect(reloaded.list()).toHaveLength(4);
+  });
+
   it('an edited item sends the model only the slides the doc lacks (#186)', async () => {
     const library = new SlideLibrary(path.join(dir, 'library.json'));
     await library.load();

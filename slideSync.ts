@@ -276,12 +276,21 @@ export class TranslateAhead {
             map.get(slideTranslationKey(language, slideText)),
         });
         if (!translations) continue;
-        const written = fillMissingTranslations(this.doc, item.slides, translations);
-        // Songs come back week after week: keeping their drafts makes the next singing reuse
-        // this text rather than pay for a new draft that may read differently. Sermon slides
-        // and announcements don't recur, and would bury the songs in the review screen.
-        if (this.archive && written.length && item.itemKind === 'SongLyrics') {
-          await this.archive.keepDrafts(written);
+        fillMissingTranslations(this.doc, item.slides, translations);
+        // Songs come back week after week: keeping their translations makes the next singing
+        // reuse this text rather than pay for a new draft that may read differently. Sermon
+        // slides and announcements don't recur, and would bury the songs in the review screen.
+        // What is kept is what the doc now shows for the song, however it got there, so a
+        // line first drafted under another item, or a doc filled before a restart, is kept too.
+        if (this.archive && item.itemKind === 'SongLyrics') {
+          await this.archive.keepDrafts(
+            this.languages.flatMap((language) =>
+              item.slides.flatMap((sourceText) => {
+                const entry = map.get(slideTranslationKey(language, sourceText));
+                return entry ? [{ language, sourceText, entry }] : [];
+              }),
+            ),
+          );
         }
       } catch (err) {
         this.onError(err);
@@ -313,7 +322,7 @@ export function scanOrder(snap: FeedSnapshot): string[] {
   return i < 0 ? [...snap.order] : [...snap.order.slice(i), ...snap.order.slice(0, i)];
 }
 
-/** One entry `fillMissingTranslations` actually wrote, for passing on to the library. */
+/** One of a song's entries in the day's doc, for passing on to the library. */
 export interface StoredDraft {
   language: string;
   sourceText: string;
@@ -332,15 +341,13 @@ export interface DraftArchive {
  * Write per-slide results into `slideTranslations`, filling gaps only. Keys are
  * content-addressed, so an existing entry already translates this exact text — and it may
  * be a reviewer's save or an agent follow-up's revision, which a fresh draft must not undo.
- * Returns what it wrote.
  */
 export function fillMissingTranslations(
   doc: Y.Doc,
   slides: string[],
   translations: Record<string, PerSlideTranslation[]>,
-): StoredDraft[] {
+): void {
   const map = doc.getMap<SlideTranslationEntry>('slideTranslations');
-  const written: StoredDraft[] = [];
   doc.transact(() => {
     for (const [language, perSlide] of Object.entries(translations)) {
       slides.forEach((slide, i) => {
@@ -348,17 +355,14 @@ export function fillMissingTranslations(
         if (!slide.trim() || !entry) return;
         const key = slideTranslationKey(language, slide);
         if (map.has(key)) return;
-        const stored: SlideTranslationEntry = {
+        map.set(key, {
           text: entry.text ?? '',
           provenance: entry.provenance ?? 'llm',
           ...(entry.note && { note: entry.note }),
-        };
-        map.set(key, stored);
-        written.push({ language, sourceText: slide, entry: stored });
+        });
       });
     }
   });
-  return written;
 }
 
 // --- What the service says about itself ------------------------------------------------
