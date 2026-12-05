@@ -268,6 +268,11 @@ function CurrentSessionSection({
                     {s.statusWritersElsewhere}
                   </span>
                 )}
+                {writer.problem && (
+                  <span className="basis-full pl-4 text-xs text-red-600 dark:text-red-400">
+                    {writer.problem}
+                  </span>
+                )}
               </li>
             );
           })}

@@ -244,6 +244,25 @@ describe('current session (#111)', () => {
     expect(screen.getByText('proclaim')).toBeInTheDocument();
   });
 
+  it("shows a writer that is alive but can't read its source", () => {
+    render(
+      <StatusView
+        docId="doc-2026-08-09"
+        statusEntries={{}}
+        sessionControl={control({
+          writers: [{
+            writer: 'booth@mac',
+            docId: 'doc-2026-08-09',
+            at: new Date().toISOString(),
+            standby: true,
+            problem: 'Connection refused at http://127.0.0.1:52195',
+          }],
+        })}
+      />,
+    );
+    expect(screen.getByText('Connection refused at http://127.0.0.1:52195')).toBeInTheDocument();
+  });
+
   it('reports why a pin change failed instead of silently not changing', () => {
     render(
       <StatusView

@@ -244,7 +244,7 @@ export class SessionRegistry {
     writer: string,
     docId: string,
     now: Date = new Date(),
-    { standby = false }: { standby?: boolean } = {},
+    { standby = false, problem }: { standby?: boolean; problem?: string | null } = {},
   ): void {
     if (!isValidDocId(docId)) return;
     this.writers.set(`${writer}\u0000${docId}`, {
@@ -252,6 +252,7 @@ export class SessionRegistry {
       docId,
       at: now.toISOString(),
       ...(standby ? { standby } : {}),
+      ...(problem ? { problem } : {}),
     });
   }
 

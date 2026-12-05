@@ -33,6 +33,7 @@ function snap(overrides: Partial<FeedSnapshot> = {}): FeedSnapshot {
     activeItemId: 'a',
     activeSlideIndex: 1,
     seq: 1,
+    sourceError: null,
     ...overrides,
   };
 }

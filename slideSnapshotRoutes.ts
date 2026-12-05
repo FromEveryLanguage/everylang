@@ -120,7 +120,7 @@ export function makeSlideSnapshotRouter({
     }
 
     // The POST is the heartbeat; /status shows how long ago each sender was seen.
-    registry.noteWriter(source, docId, undefined, { standby: !active });
+    registry.noteWriter(source, docId, undefined, { standby: !active, problem: snap.sourceError });
 
     const applied = active && snap.onAir && !stale;
     if (applied) {
