@@ -19,6 +19,7 @@ import {
   announceService,
   parseSnapshot,
   publishSnapshot,
+  type DraftArchive,
   type TranslateItemFn,
 } from './slideSync.ts';
 
@@ -28,6 +29,8 @@ export interface SlideSnapshotRoutesDeps {
   /** A server-side connection to `docId`, resolved only once its initial sync is done. */
   getDoc: (docId: string) => Promise<Y.Doc>;
   translate: TranslateItemFn;
+  /** Where song drafts are kept for later services (the slide library). */
+  library?: DraftArchive;
   languages: readonly string[];
   selector?: SourceSelector;
   log?: (message: string) => void;
@@ -43,6 +46,7 @@ export function makeSlideSnapshotRouter({
   writeAuth,
   getDoc,
   translate,
+  library,
   languages,
   selector = new SourceSelector(),
   log = () => {},
@@ -116,7 +120,7 @@ export function makeSlideSnapshotRouter({
     }
 
     // The POST is the heartbeat; /status shows how long ago each sender was seen.
-    registry.noteWriter(source, docId, undefined, { standby: !active });
+    registry.noteWriter(source, docId, undefined, { standby: !active, problem: snap.sourceError });
 
     const applied = active && snap.onAir && !stale;
     if (applied) {
@@ -125,7 +129,7 @@ export function makeSlideSnapshotRouter({
       announceService(doc, { ...service, role: 'proclaim-service', source, docId });
       let worker = workers.get(docId);
       if (!worker) {
-        worker = new TranslateAhead(doc, docId, languages, translate, onError);
+        worker = new TranslateAhead(doc, docId, languages, translate, onError, library);
         workers.set(docId, worker);
       }
       void worker.offer(snap);

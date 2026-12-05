@@ -5,8 +5,8 @@
  * item — and now the whole item is translated into every target language in a single
  * model call, so the model has full-item context (responsive readings, recurring
  * refrains) and can distribute a multilingual reference dump across the languages in one
- * pass. Slides already in the library are passed as context (so terminology stays
- * consistent) and are not re-translated.
+ * pass. Slides already translated (see `lookup`) are passed as context (so terminology
+ * stays consistent) and are not re-translated.
  *
  * This module has no Node/Gemini/Express dependencies — the caller injects a
  * `translate` function — so it is unit-testable in isolation.
@@ -47,9 +47,10 @@ export type MultiLangTranslateFn = (params: {
  * model call.
  *
  * Precedence per slide+language:
- * - a library entry → returned as-is, and fed to the model as context;
- * - else the model translates it (with the language's library slides as context, plus
- *   any reference the caller wired into `translate`), returned as `llm`.
+ * - an entry `lookup` finds → returned as-is, and fed to the model as context. That is
+ *   the library, and on the translate-ahead path also the day's doc (#186);
+ * - else the model translates it (with the entries found as context, plus any reference
+ *   the caller wired into `translate`), returned as `llm`.
  * Empty slides resolve to empty text without hitting the model.
  */
 export async function translateItem(params: {

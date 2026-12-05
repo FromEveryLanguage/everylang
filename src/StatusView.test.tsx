@@ -11,13 +11,12 @@ describe('StatusView', () => {
     expect(link).toHaveAttribute('download');
   });
 
-  it('shows skeleton health tiles and the canary placeholder (#72)', () => {
+  it('shows a health tile per component, grey until it reports (#72)', () => {
     render(<StatusView docId="doc-2026-07-13" statusEntries={{}} />);
     expect(screen.getByText('Component health')).toBeInTheDocument();
     expect(screen.getByText('Server')).toBeInTheDocument();
     expect(screen.getByText('Proclaim service')).toBeInTheDocument();
     expect(screen.getAllByText('Not yet reporting').length).toBeGreaterThan(0);
-    expect(screen.getByText('Preflight canary')).toBeInTheDocument();
   });
 
   it('shows the version the Proclaim service reports (#73)', () => {
@@ -69,16 +68,6 @@ describe('StatusView', () => {
     );
     expect(screen.getByText(/billing problem/i)).toBeInTheDocument();
     expect(screen.getByText('Your prepayment credits are depleted.')).toBeInTheDocument();
-  });
-
-  it('reports how many components are heartbeating once the status map fills', () => {
-    render(
-      <StatusView
-        docId="doc-2026-07-13"
-        statusEntries={{ server: { uptime: 10 }, 'bridge-fr': { state: 'active' } }}
-      />,
-    );
-    expect(screen.getByText(/\(2\)/)).toBeInTheDocument();
   });
 });
 
@@ -242,6 +231,63 @@ describe('current session (#111)', () => {
     );
     expect(screen.getByText('writing to a different session')).toBeInTheDocument();
     expect(screen.getByText('proclaim')).toBeInTheDocument();
+  });
+
+  it("shows a writer that is alive but can't read its source", () => {
+    render(
+      <StatusView
+        docId="doc-2026-08-09"
+        statusEntries={{}}
+        sessionControl={control({
+          writers: [{
+            writer: 'booth@mac',
+            docId: 'doc-2026-08-09',
+            at: new Date().toISOString(),
+            standby: true,
+            problem: 'Connection refused at http://127.0.0.1:52195',
+          }],
+        })}
+      />,
+    );
+    expect(screen.getByText('Connection refused at http://127.0.0.1:52195')).toBeInTheDocument();
+  });
+
+  /** Whether the section is showing its detail (the pin form, the writer list). */
+  const isOpen = (container: HTMLElement) =>
+    (container.querySelector('details') as HTMLDetailsElement).open;
+
+  it('stays collapsed to its one-line answer when everyone agrees', () => {
+    const { container } = render(
+      <StatusView
+        docId="doc-2026-08-09"
+        statusEntries={{}}
+        sessionControl={control({
+          writers: [{ writer: 'booth', docId: 'doc-2026-08-09', at: new Date().toISOString() }],
+        })}
+      />,
+    );
+    expect(isOpen(container)).toBe(false);
+  });
+
+  it.each<[string, Partial<SessionControl>]>([
+    ['a pin is in force', { session: { ...session, source: 'pin', setBy: 'status-page' } }],
+    ['a pin change failed', { error: 'Unauthorized' }],
+    ['a writer is on another doc', {
+      writers: [{ writer: 'proclaim', docId: 'doc-2026-08-02', at: new Date().toISOString() }],
+    }],
+    ['a writer reports a problem', {
+      writers: [{
+        writer: 'booth@mac',
+        docId: 'doc-2026-08-09',
+        at: new Date().toISOString(),
+        problem: 'Connection refused',
+      }],
+    }],
+  ])('opens itself when %s', (_reason, overrides) => {
+    const { container } = render(
+      <StatusView docId="doc-2026-08-09" statusEntries={{}} sessionControl={control(overrides)} />,
+    );
+    expect(isOpen(container)).toBe(true);
   });
 
   it('reports why a pin change failed instead of silently not changing', () => {

@@ -12,7 +12,7 @@ import {
   parseSnapshot,
   publishSnapshot,
   scanOrder,
-  storeTranslations,
+  fillMissingTranslations,
   type FeedItem,
   type FeedSnapshot,
   type TranslateItemFn,
@@ -33,6 +33,7 @@ function snap(overrides: Partial<FeedSnapshot> = {}): FeedSnapshot {
     activeItemId: 'a',
     activeSlideIndex: 1,
     seq: 1,
+    sourceError: null,
     ...overrides,
   };
 }
@@ -130,10 +131,10 @@ describe('parseSnapshot', () => {
   });
 });
 
-describe('storeTranslations', () => {
+describe('fillMissingTranslations', () => {
   it('writes content-addressed entries and skips empty slides', () => {
     const doc = new Y.Doc();
-    storeTranslations(doc, ['Hello', ' '], {
+    fillMissingTranslations(doc, ['Hello', ' '], {
       French: [{ text: 'Bonjour', provenance: 'llm' }, { text: 'x', provenance: 'llm' }],
     });
     const map = doc.getMap('slideTranslations');
@@ -143,7 +144,7 @@ describe('storeTranslations', () => {
 
   it("keeps the model's note with the text it was written for", () => {
     const doc = new Y.Doc();
-    storeTranslations(doc, ['Hello'], { French: [{ text: 'Bonjour', provenance: 'llm', note: 'Salut?' }] });
+    fillMissingTranslations(doc, ['Hello'], { French: [{ text: 'Bonjour', provenance: 'llm', note: 'Salut?' }] });
     expect(doc.getMap('slideTranslations').get(slideTranslationKey('French', 'Hello'))).toEqual({
       text: 'Bonjour',
       provenance: 'llm',
@@ -158,7 +159,7 @@ describe('storeTranslations', () => {
     const key = slideTranslationKey('French', 'Hello');
     const existing = { text: 'Salut', provenance: 'llm' };
     doc.getMap('slideTranslations').set(key, existing);
-    storeTranslations(doc, ['Hello'], { French: [{ text: 'Bonjour', provenance: 'llm' }] });
+    fillMissingTranslations(doc, ['Hello'], { French: [{ text: 'Bonjour', provenance: 'llm' }] });
     expect(doc.getMap('slideTranslations').get(key)).toEqual(existing);
   });
 });

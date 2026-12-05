@@ -406,10 +406,24 @@ fix mid-service, which is noise they can't act on. What replaced it:
   the first and flags the second as an unreviewed machine draft, with Save left enabled:
   saving it unchanged is how a reviewer approves it. Old library files keep their
   `status`/`reviewedAt` fields on disk; nothing reads them.
-- The server's translate-ahead (`storeTranslations` in `slideSync.ts`) **fills missing keys
+- Translate-ahead keeps doing what the seed did, for songs only (`TranslateAhead` in
+  `slideSync.ts`): what the day's doc holds for a song is also added to the library, with its
+  provenance (normally `llm`), where the library has no entry for that text. So a song is drafted once, and
+  every later service sings from that draft until a reviewer changes it. Without this,
+  each service's new doc paid for a new draft that could read differently from last
+  week's. Sermon slides and announcements are left out: they don't come back, and they
+  would bury the songs in the review screen. Adding a draft never replaces an entry.
+- The server's translate-ahead (`fillMissingTranslations` in `slideSync.ts`) **fills missing keys
   only**. Keys are content-addressed, so an existing entry already translates this exact
   text, and it may be a reviewer's save or an agent follow-up's revision that a fresh
-  draft must not undo. "Protect reviewed" was a special case of that rule.
+  draft must not undo. "Protect reviewed" was a special case of that rule. For the same
+  reason it doesn't *ask* the model for those slides: its draft counts a slide the doc
+  already has as done, like a library hit (#186). Before, every slide outside the library
+  went back to the model whenever any slide in the item was missing (one slide edited in
+  Proclaim, a chorus shared with another item, a newly added language), and the results were
+  thrown away. A re-draft is as likely to make a translation worse as better, so
+  re-translating is left to the review screen's explicit Re-translate, which still treats
+  only the library as done.
 
 **Notes, surfaced (post-build).** `set_translations` always let the model attach a
 per-segment `note`, and we dropped it. It now rides on the entry, `{ text, provenance,
