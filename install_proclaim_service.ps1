@@ -47,7 +47,7 @@ Name of the scheduled task. Change it only to run a second, separate install.
 #>
 [CmdletBinding()]
 param(
-    [string]$ServerUrl = 'https://notelate.com',
+    [string]$ServerUrl = 'https://calvin.fromeverylanguage.com',
     [string]$Branch = 'proclaim-stable',
     [string]$WriteKey,
     [switch]$NoAutoUpdate,
