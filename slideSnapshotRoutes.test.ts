@@ -16,7 +16,7 @@ import { WriteAuth, resolveWriteAuthConfig } from './writeAuth.ts';
 import { SessionRegistry } from './sessionRegistry.ts';
 import { makeSlideSnapshotRouter } from './slideSnapshotRoutes.ts';
 import type { FeedSnapshot, TranslateItemFn } from './slideSync.ts';
-import { firstOfLookups, slideTranslationKey } from './src/slideTranslation.ts';
+import { slideTranslationKey } from './src/slideTranslation.ts';
 import { translateItem, type MultiLangTranslateFn } from './src/slideItemTranslation.ts';
 import { SlideLibrary } from './slideLibrary.ts';
 
@@ -272,7 +272,7 @@ describe('POST /api/proclaim/snapshot', () => {
       ])),
     );
     translate.mockImplementation(({ slides, docLookup }) =>
-      translateItem({ slides, languages: LANGS, lookup: firstOfLookups(library.toLookup(), docLookup), translate: model }),
+      translateItem({ slides, languages: LANGS, lookup: (l, t) => library.lookup(l, t) ?? docLookup(l, t), translate: model }),
     );
     // An operator adds a slide in Proclaim: new hash, one slide the doc already has.
     const v2 = { ...v1, slides: ['One', 'Two'], slidesHash: 'h2' };

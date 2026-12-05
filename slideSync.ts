@@ -208,7 +208,7 @@ export type TranslateItemFn = (params: {
   docId: string;
   /**
    * What the day's doc already holds. A slide found here is done: translate-ahead only fills
-   * gaps, so sending it to the model again would pay for a result `storeTranslations`
+   * gaps, so sending it to the model again would pay for a result `fillMissingTranslations`
    * discards (#186). Re-translating is for an explicit request, not this path.
    */
   docLookup: SlideTranslationLookup;
@@ -276,8 +276,11 @@ export class TranslateAhead {
             map.get(slideTranslationKey(language, slideText)),
         });
         if (!translations) continue;
-        const written = storeTranslations(this.doc, item.slides, translations);
-        if (this.archive && written.length && LIBRARY_ITEM_KINDS.has(item.itemKind)) {
+        const written = fillMissingTranslations(this.doc, item.slides, translations);
+        // Songs come back week after week: keeping their drafts makes the next singing reuse
+        // this text rather than pay for a new draft that may read differently. Sermon slides
+        // and announcements don't recur, and would bury the songs in the review screen.
+        if (this.archive && written.length && item.itemKind === 'SongLyrics') {
           await this.archive.keepDrafts(written);
         }
       } catch (err) {
@@ -310,7 +313,7 @@ export function scanOrder(snap: FeedSnapshot): string[] {
   return i < 0 ? [...snap.order] : [...snap.order.slice(i), ...snap.order.slice(0, i)];
 }
 
-/** One entry `storeTranslations` actually wrote, for passing on to the library. */
+/** One entry `fillMissingTranslations` actually wrote, for passing on to the library. */
 export interface StoredDraft {
   language: string;
   sourceText: string;
@@ -326,20 +329,12 @@ export interface DraftArchive {
 }
 
 /**
- * Item kinds whose drafts are kept in the library for later services. Songs come back week
- * after week, and the library is what makes the second singing reuse the first one's text
- * instead of paying for a fresh draft that may read differently. Sermon slides and
- * announcements are one-offs and would only bury the songs in the review screen.
- */
-export const LIBRARY_ITEM_KINDS: ReadonlySet<string> = new Set(['SongLyrics']);
-
-/**
  * Write per-slide results into `slideTranslations`, filling gaps only. Keys are
  * content-addressed, so an existing entry already translates this exact text — and it may
  * be a reviewer's save or an agent follow-up's revision, which a fresh draft must not undo.
  * Returns what it wrote.
  */
-export function storeTranslations(
+export function fillMissingTranslations(
   doc: Y.Doc,
   slides: string[],
   translations: Record<string, PerSlideTranslation[]>,

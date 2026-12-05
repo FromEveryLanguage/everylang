@@ -113,17 +113,6 @@ export type SlideTranslationLookup = (
   slideText: string,
 ) => SlideTranslationEntry | undefined;
 
-/** A lookup that asks each of `lookups` in turn and returns the first entry found. */
-export function firstOfLookups(...lookups: SlideTranslationLookup[]): SlideTranslationLookup {
-  return (language, slideText) => {
-    for (const lookup of lookups) {
-      const entry = lookup(language, slideText);
-      if (entry) return entry;
-    }
-    return undefined;
-  };
-}
-
 export interface ResolvedSlideTranslation {
   entry: SlideTranslationEntry;
   /** The language actually displayed (may differ from `requestedLanguage`). */

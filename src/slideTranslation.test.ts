@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import {
-  firstOfLookups,
   normalizeSlideText,
   slideTextLines,
   slideTranslationKey,
@@ -115,16 +114,5 @@ describe('countNotes', () => {
     };
     const lookup: SlideTranslationLookup = (language, text) => entries[slideTranslationKey(language, text)];
     expect(countNotes(['Chorus', 'Verse', 'Chorus'], ['French', 'Spanish'], lookup)).toBe(3);
-  });
-});
-
-describe('firstOfLookups', () => {
-  it('returns the first lookup that has an entry', () => {
-    const library = (_l: string, t: string) => (t === 'a' ? { text: 'lib', provenance: 'human' as const } : undefined);
-    const doc = (_l: string, t: string) => ({ text: `doc:${t}`, provenance: 'llm' as const });
-    const lookup = firstOfLookups(library, doc);
-    expect(lookup('French', 'a')?.text).toBe('lib');
-    expect(lookup('French', 'b')?.text).toBe('doc:b');
-    expect(firstOfLookups(library)('French', 'b')).toBeUndefined();
   });
 });

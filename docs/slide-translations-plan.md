@@ -406,14 +406,14 @@ fix mid-service, which is noise they can't act on. What replaced it:
   the first and flags the second as an unreviewed machine draft, with Save left enabled:
   saving it unchanged is how a reviewer approves it. Old library files keep their
   `status`/`reviewedAt` fields on disk; nothing reads them.
-- Translate-ahead keeps doing what the seed did, for songs only (`LIBRARY_ITEM_KINDS` in
+- Translate-ahead keeps doing what the seed did, for songs only (`TranslateAhead` in
   `slideSync.ts`): a song draft it writes into the day's doc is also added to the library as
   `llm`, where the library has no entry for that text. So a song is drafted once, and
   every later service sings from that draft until a reviewer changes it. Without this,
   each service's new doc paid for a new draft that could read differently from last
   week's. Sermon slides and announcements are left out: they don't come back, and they
   would bury the songs in the review screen. Adding a draft never replaces an entry.
-- The server's translate-ahead (`storeTranslations` in `slideSync.ts`) **fills missing keys
+- The server's translate-ahead (`fillMissingTranslations` in `slideSync.ts`) **fills missing keys
   only**. Keys are content-addressed, so an existing entry already translates this exact
   text, and it may be a reviewer's save or an agent follow-up's revision that a fresh
   draft must not undo. "Protect reviewed" was a special case of that rule. For the same

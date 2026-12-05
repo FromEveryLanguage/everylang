@@ -46,7 +46,7 @@ import {
 import { SessionRegistry } from './sessionRegistry.ts';
 import { makeSessionRouter } from './sessionRoutes.ts';
 import { makeSlideSnapshotRouter } from './slideSnapshotRoutes.ts';
-import { firstOfLookups, type SlideTranslationLookup } from './src/slideTranslation.ts';
+import type { SlideTranslationLookup } from './src/slideTranslation.ts';
 import { languages as FRONTEND_LANGUAGES } from './src/translationLanguages.ts';
 import { limitFromEnv, makeRateLimit } from './rateLimit.ts';
 
@@ -429,7 +429,7 @@ app.use(
         const { translations } = await draftItem({
           slides,
           // Library first (a reviewer's save wins), then what the doc already has (#186).
-          lookup: firstOfLookups(slideLibrary.toLookup(), docLookup),
+          lookup: (language, text) => slideLibrary.lookup(language, text) ?? docLookup(language, text),
           languages: SLIDE_TRANSLATION_LANGUAGES,
           docId,
           itemTitle: itemTitle && itemTitle !== 'Unknown' ? itemTitle : undefined,
