@@ -46,6 +46,7 @@ import {
 import { SessionRegistry } from './sessionRegistry.ts';
 import { makeSessionRouter } from './sessionRoutes.ts';
 import { makeSlideSnapshotRouter } from './slideSnapshotRoutes.ts';
+import type { SlideTranslationLookup } from './src/slideTranslation.ts';
 import { languages as FRONTEND_LANGUAGES } from './src/translationLanguages.ts';
 import { limitFromEnv, makeRateLimit } from './rateLimit.ts';
 
@@ -422,10 +423,13 @@ app.use(
     writeAuth,
     getDoc: (docId) => slideConversations.getDoc(docId),
     languages: SLIDE_TRANSLATION_LANGUAGES,
-    translate: async ({ slides, itemTitle, itemId, docId }) => {
+    library: slideLibrary,
+    translate: async ({ slides, itemTitle, itemId, docId, docLookup }) => {
       try {
         const { translations } = await draftItem({
           slides,
+          // Library first (a reviewer's save wins), then what the doc already has (#186).
+          lookup: (language, text) => slideLibrary.lookup(language, text) ?? docLookup(language, text),
           languages: SLIDE_TRANSLATION_LANGUAGES,
           docId,
           itemTitle: itemTitle && itemTitle !== 'Unknown' ? itemTitle : undefined,
@@ -773,9 +777,15 @@ async function draftItem({
   itemTitle,
   itemId,
   source,
+  lookup = slideLibrary.toLookup(),
 }: {
   slides: string[];
   languages: string[];
+  /**
+   * Which slides count as already translated (the model gets only the rest). The library by
+   * default: the review screen's Re-translate is an explicit request for fresh drafts.
+   */
+  lookup?: SlideTranslationLookup;
   docId: string;
   reference?: string;
   itemTitle?: string;
@@ -789,7 +799,6 @@ async function draftItem({
     itemTitle: itemTitle || undefined,
     source,
   });
-  const lookup = slideLibrary.toLookup();
   // The raw agent history, captured so we can persist it for review + follow-ups.
   let conversationMessages: Content[] = [];
   // Token usage across the draft's model calls (surfaced so cache hits/cost are visible).

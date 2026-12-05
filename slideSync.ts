@@ -19,7 +19,11 @@
  */
 import * as Y from 'yjs';
 
-import { slideTranslationKey, type SlideTranslationEntry } from './src/slideTranslation.ts';
+import {
+  slideTranslationKey,
+  type SlideTranslationEntry,
+  type SlideTranslationLookup,
+} from './src/slideTranslation.ts';
 import type { PerSlideTranslation } from './src/slideItemTranslation.ts';
 
 // --- The wire shape (FeedSnapshot.to_json() in slide_feed.py) ------------------------
@@ -202,6 +206,12 @@ export type TranslateItemFn = (params: {
   itemTitle: string;
   itemId: string;
   docId: string;
+  /**
+   * What the day's doc already holds. A slide found here is done: translate-ahead only fills
+   * gaps, so sending it to the model again would pay for a result `fillMissingTranslations`
+   * discards (#186). Re-translating is for an explicit request, not this path.
+   */
+  docLookup: SlideTranslationLookup;
 }) => Promise<Record<string, PerSlideTranslation[]> | null>;
 
 /**
@@ -222,6 +232,7 @@ export class TranslateAhead {
   private languages: readonly string[];
   private translate: TranslateItemFn;
   private onError: (err: unknown) => void;
+  private archive: DraftArchive | undefined;
 
   constructor(
     doc: Y.Doc,
@@ -229,7 +240,9 @@ export class TranslateAhead {
     languages: readonly string[],
     translate: TranslateItemFn,
     onError: (err: unknown) => void = () => {},
+    archive?: DraftArchive,
   ) {
+    this.archive = archive;
     this.doc = doc;
     this.docId = docId;
     this.languages = languages;
@@ -250,6 +263,7 @@ export class TranslateAhead {
   }
 
   private async drain(): Promise<void> {
+    const map = this.doc.getMap<SlideTranslationEntry>('slideTranslations');
     for (let item = this.nextPending(); item; item = this.nextPending()) {
       this.attempted.set(item.itemId, item.slidesHash);
       try {
@@ -258,8 +272,26 @@ export class TranslateAhead {
           itemTitle: item.title,
           itemId: item.itemId,
           docId: this.docId,
+          docLookup: (language, slideText) =>
+            map.get(slideTranslationKey(language, slideText)),
         });
-        if (translations) storeTranslations(this.doc, item.slides, translations);
+        if (!translations) continue;
+        fillMissingTranslations(this.doc, item.slides, translations);
+        // Songs come back week after week: keeping their translations makes the next singing
+        // reuse this text rather than pay for a new draft that may read differently. Sermon
+        // slides and announcements don't recur, and would bury the songs in the review screen.
+        // What is kept is what the doc now shows for the song, however it got there, so a
+        // line first drafted under another item, or a doc filled before a restart, is kept too.
+        if (this.archive && item.itemKind === 'SongLyrics') {
+          await this.archive.keepDrafts(
+            this.languages.flatMap((language) =>
+              item.slides.flatMap((sourceText) => {
+                const entry = map.get(slideTranslationKey(language, sourceText));
+                return entry ? [{ language, sourceText, entry }] : [];
+              }),
+            ),
+          );
+        }
       } catch (err) {
         this.onError(err);
       }
@@ -290,12 +322,27 @@ export function scanOrder(snap: FeedSnapshot): string[] {
   return i < 0 ? [...snap.order] : [...snap.order.slice(i), ...snap.order.slice(0, i)];
 }
 
+/** One of a song's entries in the day's doc, for passing on to the library. */
+export interface StoredDraft {
+  language: string;
+  sourceText: string;
+  entry: SlideTranslationEntry;
+}
+
+/**
+ * Where translate-ahead keeps drafts beyond the day's doc (the slide library, in the server).
+ * It must not replace what it already holds: that may be a reviewer's save.
+ */
+export interface DraftArchive {
+  keepDrafts(drafts: StoredDraft[]): Promise<unknown>;
+}
+
 /**
  * Write per-slide results into `slideTranslations`, filling gaps only. Keys are
  * content-addressed, so an existing entry already translates this exact text — and it may
  * be a reviewer's save or an agent follow-up's revision, which a fresh draft must not undo.
  */
-export function storeTranslations(
+export function fillMissingTranslations(
   doc: Y.Doc,
   slides: string[],
   translations: Record<string, PerSlideTranslation[]>,

@@ -17,6 +17,8 @@ import { SessionRegistry } from './sessionRegistry.ts';
 import { makeSlideSnapshotRouter } from './slideSnapshotRoutes.ts';
 import type { FeedSnapshot, TranslateItemFn } from './slideSync.ts';
 import { slideTranslationKey } from './src/slideTranslation.ts';
+import { translateItem, type MultiLangTranslateFn } from './src/slideItemTranslation.ts';
+import { SlideLibrary } from './slideLibrary.ts';
 
 const BOOTH_KEY = '0123456789abcdef0123';
 const LAPTOP_KEY = 'fedcba9876543210fedc';
@@ -49,6 +51,7 @@ afterEach(async () => {
 async function serve(
   mode: 'observe' | 'enforce' = 'enforce',
   log: (message: string) => void = () => {},
+  library?: SlideLibrary,
 ): Promise<string> {
   const writeAuth = new WriteAuth(
     resolveWriteAuthConfig({
@@ -68,6 +71,7 @@ async function serve(
         return docs.get(docId)!;
       },
       translate,
+      library,
       languages: LANGS,
       log,
     }),
@@ -224,5 +228,81 @@ describe('POST /api/proclaim/snapshot', () => {
     const { body } = await post(base, { snapshot: onAir(), docId: 'doc-test-123' });
     expect(body).toMatchObject({ docId: 'doc-test-123', source: 'override', applied: true });
     expect(registry.current().source).toBe('date');
+  });
+
+  it('keeps song drafts in the library for later services, and only songs', async () => {
+    const libraryPath = path.join(dir, 'library.json');
+    const library = new SlideLibrary(libraryPath);
+    await library.load();
+    // A reviewer already saved this line last month; the draft must not replace it.
+    await library.upsert({ language: 'French', sourceText: 'Amazing grace', text: 'Grâce infinie', provenance: 'human' });
+    const base = await serve('enforce', () => {}, library);
+    const song = { itemId: 'song', title: 'Song', slides: ['Amazing grace', 'How sweet'], itemKind: 'SongLyrics', slidesHash: 's1' };
+    const talk = { itemId: 'talk', title: 'Talk', slides: ['This week'], itemKind: 'Content', slidesHash: 't1' };
+    await post(base, { snapshot: onAir({ order: ['song', 'talk'], items: { song, talk }, activeItemId: 'song' }) });
+    await vi.waitFor(() => expect(translate).toHaveBeenCalledTimes(2));
+
+    // Read back from disk, as next week's server would.
+    const reloaded = new SlideLibrary(libraryPath);
+    await vi.waitFor(async () => {
+      await reloaded.load();
+      expect(reloaded.lookup('Spanish', 'Amazing grace')).toEqual({ text: 'Spanish:Amazing grace', provenance: 'llm' });
+    });
+    expect(reloaded.lookup('French', 'How sweet')).toEqual({ text: 'French:How sweet', provenance: 'llm' });
+    expect(reloaded.lookup('Spanish', 'How sweet')).toEqual({ text: 'Spanish:How sweet', provenance: 'llm' });
+    expect(reloaded.lookup('French', 'Amazing grace')).toEqual({ text: 'Grâce infinie', provenance: 'human' });
+    expect(reloaded.lookup('French', 'This week')).toBeUndefined();
+    expect(reloaded.list()).toHaveLength(4);
+  });
+
+  it('keeps a song line the doc already had from another item', async () => {
+    const libraryPath = path.join(dir, 'library.json');
+    const library = new SlideLibrary(libraryPath);
+    await library.load();
+    const base = await serve('enforce', () => {}, library);
+    // The talk is active, so it is drafted first and puts the shared line in the doc.
+    const talk = { itemId: 'talk', title: 'Talk', slides: ['Grace'], itemKind: 'Content', slidesHash: 't1' };
+    const song = { itemId: 'song', title: 'Song', slides: ['Grace', 'Verse'], itemKind: 'SongLyrics', slidesHash: 's1' };
+    await post(base, { snapshot: onAir({ order: ['talk', 'song'], items: { talk, song }, activeItemId: 'talk' }) });
+    await vi.waitFor(() => expect(translate).toHaveBeenCalledTimes(2));
+
+    const reloaded = new SlideLibrary(libraryPath);
+    await vi.waitFor(async () => {
+      await reloaded.load();
+      expect(reloaded.lookup('French', 'Grace')).toEqual({ text: 'French:Grace', provenance: 'llm' });
+    });
+    expect(reloaded.list()).toHaveLength(4);
+  });
+
+  it('an edited item sends the model only the slides the doc lacks (#186)', async () => {
+    const library = new SlideLibrary(path.join(dir, 'library.json'));
+    await library.load();
+    const base = await serve('enforce', () => {}, library);
+    const v1 = { itemId: 'a', title: 'A', slides: ['One'], itemKind: 'Content', slidesHash: 'h1' };
+    await post(base, { snapshot: onAir({ items: { a: v1 } }) });
+    await vi.waitFor(() => expect(translate).toHaveBeenCalledTimes(1));
+
+    // From here on, translate the way server.ts does: real translateItem, library then doc.
+    const model = vi.fn<MultiLangTranslateFn>(async ({ slides, targets }) =>
+      Object.fromEntries(targets.map((t) => [
+        t.language,
+        slides.filter((_, i) => t.isTranslationNeeded[i])
+          .map((s) => ({ sourceText: s, translatedText: `${t.language}:${s}` })),
+      ])),
+    );
+    translate.mockImplementation(({ slides, docLookup }) =>
+      translateItem({ slides, languages: LANGS, lookup: (l, t) => library.lookup(l, t) ?? docLookup(l, t), translate: model }),
+    );
+    // An operator adds a slide in Proclaim: new hash, one slide the doc already has.
+    const v2 = { ...v1, slides: ['One', 'Two'], slidesHash: 'h2' };
+    await post(base, { snapshot: onAir({ items: { a: v2 }, seq: 2 }) });
+    await vi.waitFor(() => expect(model).toHaveBeenCalledTimes(1));
+    for (const target of model.mock.calls[0][0].targets) {
+      expect(target.isTranslationNeeded).toEqual([false, true]);
+    }
+    const doc = docs.get(registry.current().docId)!;
+    await vi.waitFor(() =>
+      expect(doc.getMap<{ text: string }>('slideTranslations').get(slideTranslationKey('French', 'Two'))?.text).toBe('French:Two'),
+    );
   });
 });
