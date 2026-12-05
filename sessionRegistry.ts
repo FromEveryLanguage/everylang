@@ -272,15 +272,16 @@ export class SessionRegistry {
     const snapshot: RegistryFile = { version: 1, pin: this.pin, proposal: this.proposal };
     const serialized = JSON.stringify(snapshot, null, 2);
     // Mimic the logic of slideLibrary persist, catch errors from last attempt so chain doesn't break
-    this.writeChain = this.writeChain.catch((err) => {
-      console.error('Failed to persist registry', err);
-    }).then(async () => {
+    const writePromise = this.writeChain.then(async () => {
       await fs.mkdir(path.dirname(this.filePath), { recursive: true });
       const tmp = `${this.filePath}.${process.pid}.tmp`;
       await fs.writeFile(tmp, serialized, 'utf-8');
       await fs.rename(tmp, this.filePath);
     });
-    return this.writeChain;
+    this.writeChain = writePromise.catch((err) => {
+      console.error('Failed to persist registry', err);
+    })
+    return writePromise;
   }
 }
 
