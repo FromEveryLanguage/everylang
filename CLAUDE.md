@@ -187,7 +187,10 @@ through the server side by `slideSnapshotRoutes.test.ts`; regenerate it with
 `test_proclaim_launcher` (the auto-update launch wrapper — marked `slow` and deselected
 from the default run: it shells out to real git and real subprocess timeouts for ~25s to
 cover a file almost no change touches, so run it with `-m slow` when you edit
-[proclaim_service_launch.sh](proclaim_service_launch.sh); CI runs it on every push).
+[proclaim_service_launch.sh](proclaim_service_launch.sh); CI runs it on every push), and
+its Windows twin `test_proclaim_launcher_windows` (also `slow`, and skipped off Windows —
+run it with `-m slow` when you edit [proclaim_service_launch.ps1](proclaim_service_launch.ps1);
+CI runs it in a Windows job).
 The shared fakes (a scripted feed, canned snapshots) live in
 [tests/helpers.py](tests/helpers.py); timing is scaled down by injecting it (constructor args)
 so loops run in milliseconds — no real Proclaim or server needed. Async tests run on the
@@ -443,7 +446,8 @@ The app integrates with **Proclaim** (church presentation software) to display c
 The integration is split at the `FeedSnapshot` ([slide_feed.py](slide_feed.py)), per
 [ADR-001](docs/adr-001-server-owned-slide-sync.md):
 
-1. A **Python service** ([proclaim_service.py](proclaim_service.py)) on the Proclaim Mac polls
+1. A **Python service** ([proclaim_service.py](proclaim_service.py)) on the Proclaim computer
+   (macOS or Windows) polls
    Proclaim's local API and SQLite DB (interval set by `PROCLAIM_POLL_INTERVAL` on air and
    `PROCLAIM_POLL_INTERVAL_OFF_AIR` off it), parses each item's slides, and POSTs the *whole*
    state to `POST /api/proclaim/snapshot` ([snapshot_pusher.py](snapshot_pusher.py)) on every
@@ -498,7 +502,8 @@ The viewer shows:
 
 #### Installation as macOS LaunchAgent
 
-Run `bash install_proclaim_service.sh --help` for the current flags and the default server
+Run `bash install_proclaim_service.sh --help` (it prints and exits; it used to ignore the
+flag and install) for the current flags and the default server
 URL — the deployment hostname has changed before, and the script is the only copy of it that
 can't go stale. [docs/PROCLAIM_SERVICE_SETUP.md](docs/PROCLAIM_SERVICE_SETUP.md) has the
 worked examples.
@@ -516,10 +521,36 @@ machine on its next launch, and breaks it *after* the update has been pulled in,
 retrying a path that will never exist again. Those two files stay where they are unless every
 deployment is reinstalled. The modules they import are free to move.
 
+#### Windows: a logon scheduled task
+
+On a Windows Proclaim PC, [install_proclaim_service.ps1](install_proclaim_service.ps1)
+registers a Task Scheduler task (at logon, as the user, unelevated — Proclaim's API and DB
+exist only in the user's session) that runs [proclaim_service_launch.ps1](proclaim_service_launch.ps1),
+the PowerShell twin of the bash wrapper. Task Scheduler gives far less than launchd, so the
+wrapper does the rest itself: a restart loop in place of `KeepAlive`, a `KEY=VALUE` settings
+file in `%LOCALAPPDATA%\proclaim-service\` in place of the plist's environment, log capture,
+a kill-on-close job object (a stopped task otherwise orphans `uv`/`python`, and the next
+start makes a second sender), and a per-checkout mutex. The task runs it under
+`conhost.exe --headless`, because on Windows 11 a plain PowerShell task gets an unhideable
+Windows Terminal window that closing would kill the service. The same baked-path rule
+applies: `proclaim_service_launch.ps1` stays put. Keep both `.ps1` files ASCII — Windows
+PowerShell 5.1 reads BOM-less scripts as ANSI. Full picture:
+[docs/PROCLAIM_SERVICE_WINDOWS.md](docs/PROCLAIM_SERVICE_WINDOWS.md).
+
+Install it from the checkout, as the user who runs Proclaim:
+`powershell -ExecutionPolicy Bypass -File .\install_proclaim_service.ps1 [-WriteKey <key>]`
+(`Get-Help` on the script lists the rest). The key lands in `service.env` as
+`PROCLAIM_WRITE_KEY`, the way the Mac installer puts it in the plist, and an install without
+`-WriteKey` keeps the one already there. Both installers treat the key as optional: whether
+a missing key matters is decided entirely by the server's `WRITE_KEYS` / `WRITE_AUTH_MODE`
+(see *Write Authorization*), and the key's value lives only there and on the machine,
+never in this repo.
+
 #### Auto-update on launch
 
-The LaunchAgent runs [proclaim_service_launch.sh](proclaim_service_launch.sh), not `uv run`
-directly: each launch fast-forwards the checkout to the release branch (`proclaim-stable`),
+The LaunchAgent runs [proclaim_service_launch.sh](proclaim_service_launch.sh) (on Windows,
+the task runs [proclaim_service_launch.ps1](proclaim_service_launch.ps1), which behaves the
+same), not `uv run` directly: each launch fast-forwards the checkout to the release branch (`proclaim-stable`),
 `uv sync`s if the SHA moved, then starts the service **unconditionally**. Every update step
 is best-effort and timeout-bounded, and a failed dependency sync rolls the checkout back to
 the SHA that was running — the invariant is "runs last version", never "doesn't run".
@@ -527,7 +558,8 @@ Releasing is `git push origin main:proclaim-stable` (don't move it after Thursda
 an update is restarting the service. The service sends its SHA/branch/channel with every snapshot;
 the server files it in the session doc's `status` Y.Map (key `proclaimService`), and the status view flags "update
 pending — restart the service" when the channel has moved past it. Install with
-`--no-auto-update` (or set `PROCLAIM_AUTO_UPDATE=0` in the plist) to freeze an install.
+`--no-auto-update` (or set `PROCLAIM_AUTO_UPDATE=0` in the plist; on Windows,
+`-NoAutoUpdate` or the same line in `service.env`) to freeze an install.
 Details in [docs/PROCLAIM_SERVICE_SETUP.md](docs/PROCLAIM_SERVICE_SETUP.md#automatic-updates).
 
 #### PostHog Config Endpoint
@@ -599,7 +631,7 @@ has the longer version and the evidence behind it.
 - Proclaim slides (ADR-001): the server side —
   - [slideSnapshotRoutes.ts](slideSnapshotRoutes.ts) - `POST /api/proclaim/snapshot`: write key, doc resolution, source selection, heartbeat
   - [slideSync.ts](slideSync.ts) - `publishSnapshot`, `SourceSelector`, `TranslateAhead` (all on a plain Y.Doc)
-- Proclaim service (Python, on the Proclaim Mac), a slide feed + a pusher:
+- Proclaim service (Python, on the Proclaim computer — Mac or Windows), a slide feed + a pusher:
   - [proclaim_service.py](proclaim_service.py) - thin entrypoint: env/config, telemetry, and wiring
   - [slide_feed.py](slide_feed.py) - the seam: `FeedSnapshot` (serializable), `SlideFeed` Protocol
   - [proclaim_feed.py](proclaim_feed.py) - `ProclaimClient` + `ProclaimFeed` (the source), emits a snapshot per poll
