@@ -82,7 +82,7 @@ class ProclaimClient:
         r = await self.http_client.get(url, headers=headers, timeout=timeout)
         # 404 just means that the presentation is off air, so return empty status instead of raising
         if r.status_code == 404:
-            logging.info("Presentation is currently off air")
+            logger.debug("Presentation is currently off air")
             return {}
         r.raise_for_status()
         status = r.json()
