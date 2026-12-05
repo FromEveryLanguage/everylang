@@ -16,6 +16,8 @@
  *   - `liveAudioConfig`      Y.Map holding `sourceLanguage` — which of those codes is
  *     the speaker's own words rather than a translation
  *   - `transcriptDoc`         Y.XmlFragment (legacy Web Speech API transcript)
+ *   - `liveAudioInputLevels`  Y.Array of once-a-minute input level summaries (operator
+ *     telemetry for /status, src/liveAudioLevels.ts); not rendered in the export
  *
  * Languages are never hard-coded: each section discovers the languages actually
  * present in the doc (notes and slides may translate into different sets, and the

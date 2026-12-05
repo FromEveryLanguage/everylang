@@ -3,7 +3,7 @@
 ``ProclaimClient`` talks to Proclaim's local HTTP API; ``ProclaimFeed`` wraps it plus the
 SQLite DB and the parsing helpers in ``proclaim_lib`` to produce a ``FeedSnapshot`` each
 poll. The feed owns everything Proclaim-specific — the on-air check, the parse/revision
-cache, the order-sync throttle, the show-date read, and the existing-translation grounding —
+cache, the order-sync throttle, and the show-date read —
 so its consumers (the Yjs publisher, the translation worker) never touch Proclaim.
 
 This module is import-clean: no env is read and no telemetry is configured at import time.
@@ -22,8 +22,6 @@ import httpx
 from proclaim_lib import (
     ProclaimDB,
     dotnet_ticks_to_unix_seconds,
-    existing_translation_text,
-    get_translation_screen_idx,
     modified_to_unix_seconds,
     parse_item_original,
     service_item_signatures,
@@ -96,9 +94,7 @@ class ProclaimFeed:
     ``poll`` never raises on a source problem (an unreachable/off-air Proclaim yields an
     off-air snapshot). Items are re-parsed when their Proclaim ``localRevision``
     signature changes, and keep being re-parsed on every order sync until the DB row
-    shows it has caught up (the DB can lag the API). ``existing_translation`` grounding
-    is stamped onto each item at parse time so downstream consumers (and, later, a
-    replay feed) need no DB access.
+    shows it has caught up (the DB can lag the API).
     """
 
     def __init__(
@@ -139,8 +135,6 @@ class ProclaimFeed:
         self._presentation_id: Optional[str] = None
         self._session: Optional[SessionInfo] = None
         self._session_pres_id: Optional[str] = None
-        self._translation_screen_pres_id: Optional[str] = None
-        self._translation_screen_idx: Optional[int] = None
         logger.debug("ProclaimFeed caches reset")
 
     # -- polling ---------------------------------------------------------------
@@ -341,39 +335,14 @@ class ProclaimFeed:
             )
 
     def _to_feed_item(self, parsed) -> FeedItem:
-        """Convert a parsed ServiceItemWithSlides into a FeedItem with hash + grounding."""
+        """Convert a parsed ServiceItemWithSlides into a FeedItem with its hash."""
         return FeedItem(
             item_id=parsed.itemId,
             title=parsed.title,
             slides=parsed.slides,
             item_kind=parsed.itemKind,
             slides_hash=slides_hash(parsed.slides),
-            existing_translation=self._existing_translation_for(parsed.itemId),
         )
-
-    def _existing_translation_for(self, item_id: str) -> Optional[str]:
-        """Proclaim's own translation-screen text for an item, joined, or None.
-
-        The translation-screen index is a presentation-level property, computed once per
-        presentation and cached. Best-effort: any DB/parse problem yields None.
-        """
-        presentation_id = self._presentation_id
-        if not presentation_id:
-            return None
-        try:
-            if self._translation_screen_pres_id != presentation_id:
-                presentation = self.db.get_presentation(presentation_id)
-                content = presentation.get('content') if presentation else None
-                self._translation_screen_idx = (
-                    get_translation_screen_idx(content) if content else None
-                )
-                self._translation_screen_pres_id = presentation_id
-            if self._translation_screen_idx is None:
-                return None
-            return existing_translation_text(self.db, item_id, self._translation_screen_idx)
-        except Exception as e:
-            logger.debug(f"No existing translation for {item_id}: {e}")
-            return None
 
     # -- session date ----------------------------------------------------------
 

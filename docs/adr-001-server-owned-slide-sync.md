@@ -44,7 +44,7 @@ which Yjs settles by client id, not by status.
 
 The server already has every ingredient the service is reimplementing in Python: a synced
 server-side doc connection per session ([serverDoc.ts](../serverDoc.ts),
-[slideConversationStore.ts](../slideConversationStore.ts)), the reviewed-translation library,
+[slideConversationStore.ts](../slideConversationStore.ts)), the slide-translation library,
 the Gemini drafting agent, the session registry that decides the doc, and writer sightings for
 `/status`. The service's `FeedSnapshot` ([slide_feed.py](../slide_feed.py)) is already a
 self-contained, JSON-round-trippable *full* state, designed that way for record/replay (#70).

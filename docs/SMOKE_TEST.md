@@ -101,12 +101,13 @@ an incident happens that this list would not have caught, add a line.
       speech must start a *new* utterance with a pause divider covering the outage, not get
       glued onto the sentence that was in flight when the server went down.
 - [ ] **The LiveKit full reconnect** (the 2026-07-12 outage — see
-      [live-audio-resilience.md](live-audio-resilience.md)). With a bridge running and the
+      [live-audio-journal.md](live-audio-journal.md)). With a bridge running and the
       speaker talking, force the reconnect that once deafened every translator for six
       minutes:
 
       curl -X POST localhost:8000/api/livekit/translate/simulate \
         -H 'content-type: application/json' \
+        -H "x-write-key: $WRITE_KEY" \
         -d '{"sessionId":"doc-YYYY-MM-DD","scenario":"fullReconnect"}'
 
       Translated audio and transcript must resume within a few seconds. In the server log:
@@ -130,15 +131,23 @@ Non-English speaker (only when the service isn't in English):
       **English appears in the language list as an ordinary target**. Choosing English gets a
       `translator-en` bot and English audio; choosing the spoken language gets the speaker's
       own voice and no bot (the broadcast dashboard shows no `translator-<spoken>` bridge).
+- [ ] Within a minute or two of going live, `/status` **Sound board input** shows a reading,
+      and while you talk its strip cell is green. Mute the channel on the board for a full
+      minute: that minute reads as muted. While talking, the bands should sit well above the
+      dashed pause bar with their bottoms (the gaps between words) reaching under it; if they
+      don't, recalibrate ([LIVE_AUDIO_CALIBRATION.md](LIVE_AUDIO_CALIBRATION.md)).
 
 Cost path (only when `LIVE_AUDIO_SILENCE_THRESHOLD_DBFS` names a level — off by default; the
 startup log line reports which):
 
-- [ ] **Silence suspend/resume**: stay silent >30 s (server logs "Suspending Gemini after…");
-      then speak — the first words resume translation ("resuming Gemini after…") without the
-      listener resubscribing.
-- [ ] With the threshold **unset**, the opposite: stay silent >30 s and confirm no
-      "Suspending Gemini" line appears, with the mic both open-but-quiet and fully muted.
+- [ ] **Silence suspend/resume**: mute the channel on the board for >30 s (server logs
+      "Suspending Gemini after…"); unmute and speak — the first words resume translation
+      ("resuming Gemini after…") without the listener resubscribing.
+- [ ] An **open but quiet** channel does *not* suspend: stay quiet >30 s with the channel up
+      and confirm no "Suspending Gemini" line. (At the template's level only a muted channel
+      suspends; if this one fails, the bar is inside room tone.)
+- [ ] With the threshold **unset**, nothing suspends: mute for >30 s and confirm no
+      "Suspending Gemini" line appears.
 
 ## 5. TTS (text-to-speech on translated notes)
 

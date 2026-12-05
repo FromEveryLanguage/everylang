@@ -25,16 +25,14 @@ describe('SlideLibrary', () => {
     expect(lib.lookup('French', 'anything')).toBeUndefined();
   });
 
-  it('upserts a reviewed entry and looks it up by normalized text', async () => {
+  it('upserts an entry and looks it up by normalized text', async () => {
     const lib = new SlideLibrary(filePath);
     await lib.load();
     await lib.upsert({ language: 'French', sourceText: 'Praise the Lord', text: 'Louez le Seigneur' });
 
     const entry = lib.lookup('French', '  Praise the Lord  ');
     expect(entry?.text).toBe('Louez le Seigneur');
-    expect(entry?.status).toBe('reviewed');
     expect(entry?.provenance).toBe('human');
-    expect(entry?.reviewedAt).toBeTypeOf('number');
   });
 
   it('persists across reloads from a fresh instance', async () => {
@@ -73,5 +71,22 @@ describe('SlideLibrary', () => {
     expect(lib.lookup('French', 'Amen')?.text).toBe('Amen (fr)');
     expect(lib.lookup('Spanish', 'Amen')?.text).toBe('Amén (es)');
     expect(lib.list()).toHaveLength(2);
+  });
+
+  it('keeps drafts only where it has no entry, and skips empty text', async () => {
+    const lib = new SlideLibrary(filePath);
+    await lib.load();
+    await lib.upsert({ language: 'French', sourceText: 'Hello', text: 'Bonjour (revu)', provenance: 'human' });
+    const added = await lib.keepDrafts([
+      { language: 'French', sourceText: 'Hello', entry: { text: 'Salut', provenance: 'llm' } },
+      { language: 'French', sourceText: '  World  ', entry: { text: 'Monde', provenance: 'llm' } },
+      { language: 'French', sourceText: 'Blank', entry: { text: ' ', provenance: 'llm' } },
+    ]);
+    expect(added).toBe(1);
+    const reloaded = new SlideLibrary(filePath);
+    await reloaded.load();
+    expect(reloaded.lookup('French', 'Hello')).toEqual({ text: 'Bonjour (revu)', provenance: 'human' });
+    expect(reloaded.lookup('French', 'World')).toEqual({ text: 'Monde', provenance: 'llm' });
+    expect(reloaded.lookup('French', 'Blank')).toBeUndefined();
   });
 });

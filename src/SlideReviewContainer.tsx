@@ -4,7 +4,7 @@ import { useAtomValue } from 'jotai';
 
 import { isEditorAtom, languages } from './configAtoms';
 import { useStrings } from './useLocale';
-import { normalizeSlideText, slideTranslationKey } from './slideTranslation';
+import { countNotes, normalizeSlideText, slideTranslationKey, type SlideTranslationEntry } from './slideTranslation';
 import { SlideReview } from './SlideReview';
 import { SlideConversationPanel } from './SlideConversationPanel';
 import { SlideReferenceDiff } from './SlideReferenceDiff';
@@ -16,11 +16,13 @@ import {
   translateItem,
   sendConversationMessage,
   postConversationNote,
+  type ConversationTranslationUpdate,
   type SlideConversation,
 } from './slideTranslationApi';
 
 type StringArrays = Record<string, string[]>;
 type NullableStringArrays = Record<string, (string | null)[]>;
+type SavedEntries = Record<string, (SlideTranslationEntry | null)[]>;
 
 function emptyArrays(length: number): StringArrays {
   return Object.fromEntries(languages.map((language) => [language, Array<string>(length).fill('')]));
@@ -32,13 +34,19 @@ function emptyNullableArrays(length: number): NullableStringArrays {
   );
 }
 
+function emptySaved(length: number): SavedEntries {
+  return Object.fromEntries(
+    languages.map((language) => [language, Array<SlideTranslationEntry | null>(length).fill(null)]),
+  );
+}
+
 /**
  * Yjs/network connector for the slide-translation review screen.
  *
  * The screen is selection-driven: pick a service item (or load the on-air one) and its
  * slides, the agent's drafts, and the agent's conversation all follow. The Proclaim service
  * translates on-air items on its own, so the reviewer's job is to *correct*, not to
- * originate — "Save" promotes a draft to a reviewed library entry, and "Re-translate" is the
+ * originate — "Save" stores a draft in the library, and "Re-translate" is the
  * fallback for an item the service never got to (or got wrong enough to restart).
  */
 export function SlideReviewContainer() {
@@ -53,7 +61,10 @@ export function SlideReviewContainer() {
 
   const [slides, setSlides] = useState<string[]>([]);
   const [drafts, setDrafts] = useState<StringArrays>(() => emptyArrays(0));
-  const [savedTexts, setSavedTexts] = useState<NullableStringArrays>(() => emptyNullableArrays(0));
+  const [saved, setSaved] = useState<SavedEntries>(() => emptySaved(0));
+  // The model's caveat on each draft. It travels with the draft text: replaced whenever the
+  // draft is replaced from a model result, and cleared by Save (the saved entry has none).
+  const [notes, setNotes] = useState<NullableStringArrays>(() => emptyNullableArrays(0));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The currently selected service item, the conversation key the server is using for it, and
@@ -75,28 +86,43 @@ export function SlideReviewContainer() {
       conversation.slidesHash !== livePresentation.slidesHash,
   );
 
-  // Seed the grid for these slides: `savedTexts` marks reviewed library entries; `drafts`
-  // pre-fill from the reviewed entry, else from the live slideTranslations cache (so an item
-  // the work-ahead worker auto-translated shows its text immediately, with no model call).
-  const loadSavedFor = useCallback(async (slideList: string[]) => {
-    const nextSaved = emptyNullableArrays(slideList.length);
-    const nextDrafts = emptyArrays(slideList.length);
+  // What the library holds for these slides — the "Saved" chip compares each draft to it.
+  const lookupSaved = useCallback(async (slideList: string[]) => {
+    const nextSaved = emptySaved(slideList.length);
     await Promise.all(
       languages.map(async (language) => {
         const entries = await lookupLibrary(language, slideList);
-        nextSaved[language] = entries.map((entry) => entry?.text ?? null);
-        nextDrafts[language] = entries.map((entry, i) => {
-          if (entry?.text) return entry.text;
-          const cached = translationsMap.get(slideTranslationKey(language, slideList[i])) as
-            | { text?: string }
-            | undefined;
-          return cached?.text ?? '';
-        });
+        nextSaved[language] = entries.map((entry) => entry ?? null);
       }),
     );
-    setSavedTexts(nextSaved);
+    return nextSaved;
+  }, []);
+
+  // Seed the grid for these slides: `drafts` pre-fill from the library entry, else from the
+  // live slideTranslations cache (so an item the server translated ahead shows its text
+  // immediately, with no model call).
+  const loadSavedFor = useCallback(async (slideList: string[]) => {
+    const nextSaved = await lookupSaved(slideList);
+    const nextDrafts = emptyArrays(slideList.length);
+    const nextNotes = emptyNullableArrays(slideList.length);
+    for (const language of languages) {
+      slideList.forEach((slide, i) => {
+        const savedEntry = nextSaved[language][i];
+        if (savedEntry) {
+          nextDrafts[language][i] = savedEntry.text;
+          return;
+        }
+        const cached = translationsMap.get(slideTranslationKey(language, slide)) as
+          | SlideTranslationEntry
+          | undefined;
+        nextDrafts[language][i] = cached?.text ?? '';
+        nextNotes[language][i] = cached?.note ?? null;
+      });
+    }
+    setSaved(nextSaved);
     setDrafts(nextDrafts);
-  }, [translationsMap]);
+    setNotes(nextNotes);
+  }, [translationsMap, lookupSaved]);
 
   // Slides always come from the service item itself, read fresh at the moment they're needed,
   // so a Proclaim edit between selecting an item and re-translating it can't leave us working
@@ -116,7 +142,8 @@ export function SlideReviewContainer() {
       setError(null);
       setSlides(slideList);
       setDrafts(emptyArrays(slideList.length));
-      setSavedTexts(emptyNullableArrays(slideList.length));
+      setSaved(emptySaved(slideList.length));
+      setNotes(emptyNullableArrays(slideList.length));
       if (slideList.length === 0) return;
       setBusy(true);
       try {
@@ -184,17 +211,16 @@ export function SlideReviewContainer() {
         selectedItemId,
       );
       const nextDrafts = emptyArrays(slideList.length);
-      const nextSaved = emptyNullableArrays(slideList.length);
+      const nextNotes = emptyNullableArrays(slideList.length);
       for (const language of languages) {
         const perSlide = translations[language] ?? [];
         nextDrafts[language] = slideList.map((_, i) => perSlide[i]?.text ?? '');
-        // Reviewed suggestions already exist in the library; reflect that as saved.
-        nextSaved[language] = slideList.map((_, i) =>
-          perSlide[i]?.status === 'reviewed' ? perSlide[i].text : null,
-        );
+        nextNotes[language] = slideList.map((_, i) => perSlide[i]?.note ?? null);
       }
       setDrafts(nextDrafts);
-      setSavedTexts(nextSaved);
+      setNotes(nextNotes);
+      // Ask the library rather than infer "saved" from the draft response.
+      setSaved(await lookupSaved(slideList));
       // The server stored the agent conversation under this key; we read it live from Yjs.
       setConversationId(newId);
     } catch (err) {
@@ -202,30 +228,38 @@ export function SlideReviewContainer() {
     } finally {
       setBusy(false);
     }
-  }, [selectedItemId, readItemSlides, presentationsMap, s.waitingForProclaim]);
+  }, [selectedItemId, readItemSlides, presentationsMap, lookupSaved, s.waitingForProclaim]);
 
   // Apply translations the agent revised during a follow-up: write them live to the
   // slideTranslations map (content-addressed, so they land on the matching slides) and reflect
   // them in the editable drafts.
   const applyUpdates = useCallback(
-    (updates: Array<{ language: string; sourceText: string; text: string }>) => {
+    (updates: ConversationTranslationUpdate[]) => {
       if (updates.length === 0) return;
       for (const update of updates) {
-        translationsMap.set(slideTranslationKey(update.language, update.sourceText), {
-          text: update.text,
-          status: 'auto',
-          provenance: 'llm-agent',
-        });
+        const entry: SlideTranslationEntry = { text: update.text, provenance: 'llm' };
+        if (update.note) entry.note = update.note;
+        translationsMap.set(slideTranslationKey(update.language, update.sourceText), entry);
       }
+      const indexOf = (sourceText: string) =>
+        slides.findIndex((slide) => normalizeSlideText(slide) === normalizeSlideText(sourceText));
       setDrafts((prev) => {
         const next: StringArrays = { ...prev };
         for (const update of updates) {
-          const idx = slides.findIndex(
-            (slide) => normalizeSlideText(slide) === normalizeSlideText(update.sourceText),
-          );
+          const idx = indexOf(update.sourceText);
           if (idx < 0) continue;
           next[update.language] = [...(next[update.language] ?? [])];
           next[update.language][idx] = update.text;
+        }
+        return next;
+      });
+      setNotes((prev) => {
+        const next: NullableStringArrays = { ...prev };
+        for (const update of updates) {
+          const idx = indexOf(update.sourceText);
+          if (idx < 0) continue;
+          next[update.language] = [...(next[update.language] ?? [])];
+          next[update.language][idx] = update.note ?? null;
         }
         return next;
       });
@@ -262,19 +296,22 @@ export function SlideReviewContainer() {
       setError(null);
       try {
         const record = await upsertLibraryEntry({ language, sourceText, text });
-        // Push the reviewed entry into the live (per-day) slideTranslations map so the
+        // Push the saved entry into the live (per-day) slideTranslations map so the
         // viewer updates immediately. Keys are content-addressed, so this lands on any
-        // on-screen slide with matching text. Otherwise the only writer is the Proclaim
-        // service, which won't re-push an item whose slide content hasn't changed.
+        // on-screen slide with matching text. Nothing else would: the server's translate-ahead
+        // only fills keys that are missing.
         translationsMap.set(slideTranslationKey(language, sourceText), {
           text: record.text,
-          status: record.status,
           provenance: record.provenance,
-          reviewedAt: record.reviewedAt,
         });
-        setSavedTexts((prev) => {
+        setSaved((prev) => {
           const next = { ...prev, [language]: [...(prev[language] ?? [])] };
-          next[language][slideIndex] = record.text;
+          next[language][slideIndex] = { text: record.text, provenance: record.provenance };
+          return next;
+        });
+        setNotes((prev) => {
+          const next = { ...prev, [language]: [...(prev[language] ?? [])] };
+          next[language][slideIndex] = null;
           return next;
         });
         // Surface the manual edit back to the agent as a note, so a later follow-up has the
@@ -339,11 +376,19 @@ export function SlideReviewContainer() {
               }}
             >
               <option value="" />
-              {serviceOrder.map((id) => (
-                <option key={id} value={id}>
-                  {(presentationsMap.get(id) as { title?: string } | undefined)?.title ?? id}
-                </option>
-              ))}
+              {serviceOrder.map((id) => {
+                const item = presentationsMap.get(id) as { title?: string; slides?: string[] } | undefined;
+                // Notes as the doc holds them, so the picker says which items want a look.
+                const noteCount = countNotes(item?.slides ?? [], languages, (language, text) =>
+                  translationsMap.get(slideTranslationKey(language, text)) as SlideTranslationEntry | undefined,
+                );
+                return (
+                  <option key={id} value={id}>
+                    {item?.title ?? id}
+                    {noteCount > 0 ? ` · 📝 ${noteCount}` : ''}
+                  </option>
+                );
+              })}
             </select>
           </label>
         )}
@@ -375,7 +420,8 @@ export function SlideReviewContainer() {
         slides={slides}
         languages={languages}
         drafts={drafts}
-        savedTexts={savedTexts}
+        saved={saved}
+        notes={notes}
         editable={isEditor}
         busy={busy}
         onDraftChange={handleDraftChange}

@@ -1,4 +1,21 @@
-# Keeping the translation bridge alive
+# Live audio journal
+
+The dated record for live speech translation: what broke or surprised us, the evidence, and
+why the code looks the way it does. Reference docs (how to calibrate, what to observe) say
+*how*; this says *how we got here*, so a decision isn't re-derived from scratch later. Add an
+entry when a service teaches us something; keep it dated and concrete, and point at the
+reference doc rather than repeating it.
+
+## 2026-11-30 — level bars set from measurements
+
+The voice bar, pause bar and reconnect dead-air floor had been set by guess, and every guess
+sat inside the speech band (the pause bar fired inside words; gating, had it been on, would
+have suspended mid-sentence). They were reset from four services' once-a-minute level
+summaries, and the summaries now leave muted frames out of their percentiles so a minute the
+channel opened or closed in still reads as its speech. The measurements, the old and new
+values, and the procedure for a new board are in [LIVE_AUDIO_CALIBRATION.md](LIVE_AUDIO_CALIBRATION.md).
+
+## Keeping the translation bridge alive (2026-07 to 2026-08)
 
 How [`live-audio/translation-bridge.ts`](../live-audio/translation-bridge.ts) survives the two
 networks it straddles, and why the obvious sample-code shape does not.

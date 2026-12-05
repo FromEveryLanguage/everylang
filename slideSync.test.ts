@@ -12,7 +12,7 @@ import {
   parseSnapshot,
   publishSnapshot,
   scanOrder,
-  storeTranslations,
+  fillMissingTranslations,
   type FeedItem,
   type FeedSnapshot,
   type TranslateItemFn,
@@ -21,7 +21,7 @@ import { slidesHash } from './slideConversationStore.ts';
 import { slideTranslationKey } from './src/slideTranslation.ts';
 
 function item(itemId: string, slides: string[], itemKind = 'Content'): FeedItem {
-  return { itemId, title: itemId.toUpperCase(), slides, itemKind, slidesHash: slidesHash(slides), existingTranslation: null };
+  return { itemId, title: itemId.toUpperCase(), slides, itemKind, slidesHash: slidesHash(slides) };
 }
 
 function snap(overrides: Partial<FeedSnapshot> = {}): FeedSnapshot {
@@ -121,26 +121,46 @@ describe('parseSnapshot', () => {
     expect(parseSnapshot({})).toBeNull();
     expect(parseSnapshot(null)).toBeNull();
   });
+
+  it('accepts and drops fields an older Proclaim service still sends', () => {
+    // Installed services only pick up a release when restarted; until then they post
+    // `existingTranslation` (the retired French/Haitian screen). It must not be refused.
+    const legacy = JSON.parse(JSON.stringify(snap()));
+    legacy.items.a.existingTranslation = 'Un';
+    expect(parseSnapshot(legacy)).toEqual(snap());
+  });
 });
 
-describe('storeTranslations', () => {
+describe('fillMissingTranslations', () => {
   it('writes content-addressed entries and skips empty slides', () => {
     const doc = new Y.Doc();
-    storeTranslations(doc, ['Hello', ' '], {
-      French: [{ text: 'Bonjour', status: 'auto', provenance: 'llm' }, { text: 'x', status: 'auto', provenance: 'llm' }],
+    fillMissingTranslations(doc, ['Hello', ' '], {
+      French: [{ text: 'Bonjour', provenance: 'llm' }, { text: 'x', provenance: 'llm' }],
     });
     const map = doc.getMap('slideTranslations');
-    expect(map.get(slideTranslationKey('French', 'Hello'))).toEqual({ text: 'Bonjour', status: 'auto', provenance: 'llm' });
+    expect(map.get(slideTranslationKey('French', 'Hello'))).toEqual({ text: 'Bonjour', provenance: 'llm' });
     expect(map.size).toBe(1);
   });
 
-  it('never overwrites a reviewed entry', () => {
+  it("keeps the model's note with the text it was written for", () => {
+    const doc = new Y.Doc();
+    fillMissingTranslations(doc, ['Hello'], { French: [{ text: 'Bonjour', provenance: 'llm', note: 'Salut?' }] });
+    expect(doc.getMap('slideTranslations').get(slideTranslationKey('French', 'Hello'))).toEqual({
+      text: 'Bonjour',
+      provenance: 'llm',
+      note: 'Salut?',
+    });
+  });
+
+  it('never overwrites an existing entry', () => {
+    // A reviewer's save and an agent follow-up's revision look alike here; a fresh draft
+    // of the same source text must not undo either.
     const doc = new Y.Doc();
     const key = slideTranslationKey('French', 'Hello');
-    const reviewed = { text: 'Salut', status: 'reviewed', provenance: 'human' };
-    doc.getMap('slideTranslations').set(key, reviewed);
-    storeTranslations(doc, ['Hello'], { French: [{ text: 'Bonjour', status: 'auto', provenance: 'llm' }] });
-    expect(doc.getMap('slideTranslations').get(key)).toEqual(reviewed);
+    const existing = { text: 'Salut', provenance: 'llm' };
+    doc.getMap('slideTranslations').set(key, existing);
+    fillMissingTranslations(doc, ['Hello'], { French: [{ text: 'Bonjour', provenance: 'llm' }] });
+    expect(doc.getMap('slideTranslations').get(key)).toEqual(existing);
   });
 });
 
@@ -153,7 +173,7 @@ describe('scanOrder', () => {
 
 describe('TranslateAhead', () => {
   const echo: TranslateItemFn = async ({ slides }) => ({
-    French: slides.map((s) => ({ text: `fr:${s}`, status: 'auto' as const, provenance: 'llm' as const })),
+    French: slides.map((s) => ({ text: `fr:${s}`, provenance: 'llm' as const })),
   });
 
   it('translates every missing item, active first', async () => {
@@ -168,7 +188,7 @@ describe('TranslateAhead', () => {
   it('spends nothing on an item the synced doc already covers', async () => {
     const doc = new Y.Doc();
     for (const s of ['One', 'Two', 'Three']) {
-      doc.getMap('slideTranslations').set(slideTranslationKey('French', s), { text: s, status: 'reviewed', provenance: 'human' });
+      doc.getMap('slideTranslations').set(slideTranslationKey('French', s), { text: s, provenance: 'human' });
     }
     const translate = vi.fn(echo);
     await new TranslateAhead(doc, 'doc-x', ['French'], translate).offer(snap());
@@ -203,14 +223,6 @@ describe('TranslateAhead', () => {
     await first;
     expect(maxInFlight).toBe(1);
     expect(translate.mock.calls.map(([p]) => p.itemId)).toEqual(['a', 'c']);
-  });
-
-  it('forwards the existing translation as grounding', async () => {
-    const doc = new Y.Doc();
-    const translate = vi.fn(echo);
-    const grounded = { ...item('a', ['One']), existingTranslation: 'Un' };
-    await new TranslateAhead(doc, 'doc-x', ['French'], translate).offer(snap({ order: ['a'], items: { a: grounded } }));
-    expect(translate.mock.calls[0][0].existingTranslation).toBe('Un');
   });
 
   it('reports a throwing translator and keeps going', async () => {
