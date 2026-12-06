@@ -9,7 +9,13 @@ import fs from 'fs/promises';
 import os from 'os';
 import path from 'path';
 
-import { SessionRegistry, entryExpiry, MIN_LIFETIME_MS } from './sessionRegistry.ts';
+import {
+  SessionRegistry,
+  describeSessionChange,
+  entryExpiry,
+  MIN_LIFETIME_MS,
+  type CurrentSession,
+} from './sessionRegistry.ts';
 import { dateDocId, localDateString } from './src/sessionCurrent.ts';
 
 let dir: string;
@@ -208,5 +214,63 @@ describe('recent writers', () => {
 describe('localDateString', () => {
   it('pads to YYYY-MM-DD', () => {
     expect(localDateString(at(2026, 1, 5))).toBe('2026-01-05');
+  });
+});
+
+describe('change notifications', () => {
+  function watch(): Array<[CurrentSession, CurrentSession]> {
+    const changes: Array<[CurrentSession, CurrentSession]> = [];
+    registry.onChange((previous, next) => changes.push([previous, next]));
+    return changes;
+  }
+
+  it('treats the first answer as the baseline, not a change', () => {
+    const changes = watch();
+    registry.current(at(2026, 8, 30));
+    registry.current(at(2026, 8, 30, 11));
+    expect(changes).toEqual([]);
+  });
+
+  it('reports a pin, and not a re-pin of the same doc', async () => {
+    const now = at(2026, 8, 30);
+    const changes = watch();
+    registry.current(now);
+    await registry.setPin('doc-2026-08-23', 'status-page', now);
+    await registry.setPin('doc-2026-08-23', 'status-page', now);
+    expect(changes).toHaveLength(1);
+    expect(changes[0][0]).toMatchObject({ docId: dateDocId(now), source: 'date' });
+    expect(changes[0][1]).toMatchObject({ docId: 'doc-2026-08-23', source: 'pin' });
+  });
+
+  it('reports an accepted proposal that moves the doc', async () => {
+    const now = at(2026, 8, 30);
+    const changes = watch();
+    registry.current(now);
+    await registry.propose('2026-09-06', 'proclaim-service', now);
+    expect(changes.map(([, next]) => next.docId)).toEqual(['doc-2026-09-06']);
+  });
+
+  // The change nobody performs: no request carries it, so only reading notices it.
+  it('reports a pin lapsing, and says it lapsed', async () => {
+    const pinnedAt = at(2026, 8, 30, 10);
+    const changes = watch();
+    await registry.setPin('doc-2026-08-23', 'status-page', pinnedAt);
+    const after = at(2026, 8, 31, 5);
+    registry.current(after);
+    expect(changes).toHaveLength(1);
+    const [previous, next] = changes[0];
+    expect(next).toMatchObject({ docId: dateDocId(after), source: 'date' });
+    expect(describeSessionChange(previous, next, after)).toBe(
+      `current session changed: doc-2026-08-23 (pin by status-page) -> ${dateDocId(after)} (date); the pin expired`,
+    );
+  });
+
+  it('reports the date rolling over', () => {
+    const changes = watch();
+    registry.current(at(2026, 8, 30, 23));
+    registry.current(at(2026, 8, 31, 1));
+    expect(changes.map(([p, n]) => [p.docId, n.docId])).toEqual([
+      ['doc-2026-08-30', 'doc-2026-08-31'],
+    ]);
   });
 });
