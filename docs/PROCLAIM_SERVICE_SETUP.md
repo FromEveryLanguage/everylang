@@ -1,6 +1,7 @@
 # Running Proclaim Service as a macOS Service
 
 This guide explains how to run `proclaim_service.py` as a persistent background service on macOS with auto-restart and date-change handling.
+On a Windows Proclaim PC, see [PROCLAIM_SERVICE_WINDOWS.md](PROCLAIM_SERVICE_WINDOWS.md).
 
 ## Overview
 

@@ -37,6 +37,19 @@ jobs:
       # Includes the `slow` launcher tests, which pyproject deselects locally.
       - run: uv run pytest -q -m "slow or not slow"
 
+  python-windows:
+    # The Windows launch wrapper (proclaim_service_launch.ps1) can only be exercised on
+    # Windows: its tests skip everywhere else. Only that file runs here; the rest of the
+    # suite is platform-neutral and covered above. Standard Windows runners are
+    # unmetered on public repos.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv run pytest -q -m slow tests/test_proclaim_launcher_windows.py
+
   swift:
     # The macOS Audio Feeder is outside the npm and uv toolchains entirely, so nothing
     # above touches it. Only AudioFeederCore is covered here: it's a plain SwiftPM package

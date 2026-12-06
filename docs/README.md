@@ -56,7 +56,8 @@ Short, surfaced-not-comprehensive documentation. Coding agents can grep; humans 
 ## Subsystem references
 
 - [PROCLAIM_INTEGRATION.md](PROCLAIM_INTEGRATION.md), [PROCLAIM_DATA_FORMAT.md](PROCLAIM_DATA_FORMAT.md),
-  [PROCLAIM_SERVICE_SETUP.md](PROCLAIM_SERVICE_SETUP.md) — Proclaim sync service.
+  [PROCLAIM_SERVICE_SETUP.md](PROCLAIM_SERVICE_SETUP.md) — Proclaim sync service
+  ([PROCLAIM_SERVICE_WINDOWS.md](PROCLAIM_SERVICE_WINDOWS.md) for a Windows Proclaim PC).
 - [PROCLAIM_SLIDE_OCR.md](PROCLAIM_SLIDE_OCR.md) — getting exact slide text by OCRing the
   local API's rendered slide images (exploratory; not used yet).
 - [DUMP_DOCS.md](DUMP_DOCS.md) — Yjs doc dumper: bulk end-state JSON extraction across every
