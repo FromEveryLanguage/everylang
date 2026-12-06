@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { TranslationProgressView } from './TranslationProgress';
+import { TranslationProgressView } from './TranslationProgressPanel';
 import type { ItemProgress, TranslationProgress } from './translationProgress';
 
 const item = (itemId: string, over: Partial<ItemProgress> = {}): ItemProgress => ({
