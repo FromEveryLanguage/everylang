@@ -13,10 +13,10 @@
  * Where a translation came from. Nothing that displays a slide branches on it; the review
  * screen does, because a library entry can be an unapproved machine draft (`llm`).
  *
- * `bible` and `creed` have no writer yet; they are the vocabulary for the agent claiming a
- * slide is the published wording rather than its own rendering.
+ * That a slide reproduces a published text (a Bible, a creed) is not a provenance: it is
+ * recorded as which text, by id in `textSources.ts`, so the credit can name the version.
  */
-export type SlideProvenance = 'human' | 'bible' | 'creed' | 'llm';
+export type SlideProvenance = 'human' | 'llm';
 
 export interface SlideTranslationEntry {
   /** The translated text. */

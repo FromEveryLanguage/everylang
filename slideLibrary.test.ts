@@ -42,14 +42,14 @@ describe('SlideLibrary', () => {
       language: 'French',
       sourceText: 'Psalm 23:1',
       text: 'Le Seigneur est mon berger',
-      provenance: 'bible',
+      provenance: 'llm',
     });
 
     const reloaded = new SlideLibrary(filePath);
     await reloaded.load();
     const entry = reloaded.lookup('French', 'Psalm 23:1');
     expect(entry?.text).toBe('Le Seigneur est mon berger');
-    expect(entry?.provenance).toBe('bible');
+    expect(entry?.provenance).toBe('llm');
   });
 
   it('replaces an existing entry on re-upsert', async () => {
