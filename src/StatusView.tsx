@@ -8,7 +8,7 @@ import { clearSessionPin, fetchSessionWriters, pinSession, type WriterSighting }
 import type { CurrentSession } from './sessionCurrent';
 import { readLiveAudioProblem } from './liveAudioStatus';
 import { InputLevels } from './InputLevels';
-import { TranslationProgress } from './TranslationProgress';
+import { TranslationProgress } from './TranslationProgressPanel';
 
 /**
  * Session status / admin page: what an operator opens when something already sounds
@@ -310,7 +310,7 @@ export interface StatusViewProps {
   liveTranscripts?: ReactNode;
   /** The sound board's input level chart (InputLevels.tsx); a slot for the same reason. */
   inputLevels?: ReactNode;
-  /** Translate-ahead's progress through the show (TranslationProgress.tsx); a slot likewise. */
+  /** Translate-ahead's progress through the show (TranslationProgressPanel.tsx); a slot likewise. */
   slideTranslation?: ReactNode;
   /** This device's stored write key, or null when it has none. */
   writeKey?: string | null;

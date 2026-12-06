@@ -127,7 +127,7 @@ export interface AppStrings {
   statusLiveAudioBilling: string;
   /** Live-audio tile when Gemini keeps failing for any other reason. */
   statusLiveAudioError: string;
-  /** Slide-translation progress on /status (src/TranslationProgress.tsx). */
+  /** Slide-translation progress on /status (src/TranslationProgressPanel.tsx). */
   statusSlidesTitle: string;
   statusSlidesNotReporting: string;
   /** {done} {total} {drafted} {reused} {noText} */
