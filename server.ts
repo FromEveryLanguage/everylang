@@ -43,7 +43,7 @@ import {
   makeYsAuthHandler,
   parseLiveKitRole,
 } from './writeAuthRoutes.ts';
-import { SessionRegistry } from './sessionRegistry.ts';
+import { SessionRegistry, describeSessionChange } from './sessionRegistry.ts';
 import { makeSessionRouter } from './sessionRoutes.ts';
 import { makeSlideSnapshotRouter } from './slideSnapshotRoutes.ts';
 import type { SlideTranslationLookup } from './src/slideTranslation.ts';
@@ -168,6 +168,13 @@ console.log(
   `Current session: ${bootSession.docId} (${bootSession.source}), ` +
   `timezone ${sessionRegistry.zone}, state in ${SESSION_REGISTRY_PATH}`,
 );
+// The boot line names one doc; this names every one after it, including the changes no
+// request causes (a pin lapsing at 4am, the date rolling over). The timer only asks, so
+// those are logged when they happen rather than at the next page load.
+sessionRegistry.onChange((previous, next) => {
+  console.log(`[session] ${describeSessionChange(previous, next)}`);
+});
+setInterval(() => sessionRegistry.current(), 60_000).unref();
 
 // Per-item agent conversations. The agent runs here, but the conversation is stored in the
 // per-day Y-Sweet doc (so it survives restarts and streams live to the review screen); this

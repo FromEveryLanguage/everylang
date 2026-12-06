@@ -57,14 +57,12 @@ export function makeSessionRouter({
     }
     const setBy = typeof req.body?.setBy === 'string' && req.body.setBy ? req.body.setBy : 'status-page';
     const session = await registry.setPin(docId, setBy);
-    log(`[session] pinned ${session.docId} by ${setBy} (until ${session.expiresAt})`);
     res.json(session);
   });
 
   /** Release the pin, falling back to a live proposal and then to the date. */
   router.delete('/pin', requireWriteKey('/api/session/pin'), async (_req, res) => {
     const session = await registry.clearPin();
-    log(`[session] pin cleared; current is ${session.docId} (${session.source})`);
     res.json(session);
   });
 
