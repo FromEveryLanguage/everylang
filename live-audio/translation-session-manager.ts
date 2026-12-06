@@ -26,10 +26,11 @@ import {
   writeSourceLanguage,
 } from "../src/liveAudioConfig.ts";
 import { writeLiveAudioProblem } from "../src/liveAudioStatus.ts";
+import { appendInputLevel, type InputLevelMinute } from "../src/liveAudioLevels.ts";
 import type { LiveAudioProblem } from "../src/liveAudioStatus.ts";
 import type { ServerDoc } from "../serverDoc.ts";
 import { TranscriptSegmentLog } from "./transcript-log.ts";
-import { SILENCE_GATING_OFF_DBFS, TranslationBridge, classifyGeminiError } from "./translation-bridge.ts";
+import { PAUSE_DBFS, SILENCE_GATING_OFF_DBFS, TranslationBridge, classifyGeminiError } from "./translation-bridge.ts";
 import type { BridgeHealth, BridgeStatus } from "./translation-bridge.ts";
 
 /**
@@ -331,6 +332,7 @@ export class TranslationSessionManager {
   // bridges never suspend for silence. Purely a per-bridge cost setting — it has no
   // say in which bridges exist (see computeDesiredLanguages).
   private silenceThresholdDbfs: number = SILENCE_GATING_OFF_DBFS;
+  private pauseDbfs: number = PAUSE_DBFS;
 
   // What a room is assumed to be spoken in when its broadcaster doesn't declare a
   // language. Deployment-wide, so an unattended feeder (the macOS audio feeder, which
@@ -354,6 +356,7 @@ export class TranslationSessionManager {
     livekit: LiveKitConfig;
     telemetry?: TelemetryClient;
     silenceThresholdDbfs?: number;
+    pauseDbfs?: number;
     defaultSourceLanguage?: string;
     directory?: RoomDirectory;
     bridgeFactory?: typeof defaultBridgeFactory;
@@ -363,6 +366,7 @@ export class TranslationSessionManager {
     this.livekitConfig = opts.livekit;
     this.telemetry = opts.telemetry ?? null;
     this.silenceThresholdDbfs = opts.silenceThresholdDbfs ?? SILENCE_GATING_OFF_DBFS;
+    this.pauseDbfs = opts.pauseDbfs ?? PAUSE_DBFS;
     this.defaultSourceLanguage = normalizeSourceLanguage(opts.defaultSourceLanguage);
     // Fail at boot rather than on a reconcile tick during a service.
     assertPrimaryTargetIsPossible(TranslationSessionManager.DEFAULT_LANGUAGE);
@@ -497,6 +501,20 @@ export class TranslationSessionManager {
   }
 
   /**
+   * File a minute's input level in the session doc, for /status (see liveAudioLevels.ts).
+   * Only the primary bridge produces these — every bridge hears the same input.
+   */
+  private publishInputLevel(sessionId: string, entry: InputLevelMinute): void {
+    const doc = this.getOrCreateDoc(sessionId);
+    if (!doc) return;
+    void doc.synced
+      .then(() => appendInputLevel(doc.doc, entry))
+      .catch((e) => {
+        console.warn(`[SessionManager] Publishing input level for ${sessionId} failed:`, e);
+      });
+  }
+
+  /**
    * Create-or-reuse a single language's bridge, with a short retry on transient
    * startup failures (LiveKit region discovery / Gemini WS can blip). Only the primary
    * bridge transcribes the source audio, and it files that transcript under whatever
@@ -546,6 +564,8 @@ export class TranslationSessionManager {
       sourceLanguage: this.getSourceLanguage(sessionId),
       recordEvent,
       silenceThresholdDbfs: this.silenceThresholdDbfs,
+      pauseDbfs: this.pauseDbfs,
+      onInputLevel: (entry: InputLevelMinute) => this.publishInputLevel(sessionId, entry),
     };
 
     console.log(`[SessionManager] Creating new bridge for ${targetLanguage} in session ${sessionId}`);

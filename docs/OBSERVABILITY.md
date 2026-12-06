@@ -63,7 +63,7 @@ supervisor start/stop decision.
 | `gemini_swapped` | Input moved to a replacement socket after a goAway (or reconnect). | `trigger`, `at` (`pause`\|`deadline`\|`old_closed`\|`immediate`), `waitedMs` — **mostly `deadline` means the pause bar doesn't fit this feed; see `input_level_summary`** |
 | `gemini_drain_ended` | The retired socket was closed after finishing its last words. | `reason` (`replacement_audio` is the normal one), `drainMs`, `audioChunks` recovered from the old session, `replacementSilentChunks` held back |
 | `gemini_goaway_simulated` | The chaos route's `geminiGoAway` scenario fired (it also logs a `gemini_goaway`). | `timeLeftMs` |
-| `input_level_summary` | Once a minute, primary bridge only: the spread of input levels. | `p10`/`p50`/`p90` dBFS, `belowPausePct`, `pauses` (quiet runs long enough to swap sessions on; see `PAUSE_DBFS`) — the data for setting `LIVE_AUDIO_SILENCE_THRESHOLD_DBFS` and the pause bar |
+| `input_level_summary` | Once a minute, primary bridge only: the spread of input levels. | `p10`/`p50`/`p90` dBFS, `belowPausePct`, `pauses` (quiet runs long enough to swap sessions on, at the pause bar) — the data for setting `LIVE_AUDIO_SILENCE_THRESHOLD_DBFS` and `LIVE_AUDIO_PAUSE_DBFS`. Also appended to the session doc (`src/liveAudioLevels.ts`) and charted on `/status` against whether the source transcript moved that minute |
 
 The translate model also sends `sessionResumptionUpdate` about once a second, unrequested.
 It is not recorded, and the bridge doesn't resume sessions: logging each one was ~20k
@@ -164,7 +164,6 @@ layout component) is where these signals surface for an operator. Current state:
   renders it, including the "update pending — restart the service" flag. It is the first
   `status`-map producer and the pattern the others should copy. The Server / bridges /
   broadcaster tiles are still placeholders awaiting the rest of #72's heartbeat producers.
-- **Preflight canary (skeleton).** Placeholder; no end-to-end check runs yet.
 
 ## Next steps (roughly in order of effort)
 
@@ -181,5 +180,6 @@ layout component) is where these signals surface for an operator. Current state:
    the `status` Y.Map so the remaining skeleton tiles turn real (the Proclaim service already does). Broadcaster presence
    specifically needs LiveKit `listParticipants` (source #3); the current status endpoint lists only
    translators, so this wants a small new endpoint or field.
-4. **Preflight canary** — a ~30 s end-to-end check run before a service; the `simulateScenario` hook
-   on the session manager is a starting point, but wiring a real canary is a feature, not a wire-up.
+
+A scripted pre-service canary was planned here and dropped: [SMOKE_TEST.md](SMOKE_TEST.md) is
+the pre-service check, and `/status` is for when something already sounds wrong.

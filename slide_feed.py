@@ -23,13 +23,10 @@ from typing import Any, Dict, List, Optional, Protocol, runtime_checkable
 
 @dataclass(frozen=True)
 class FeedItem:
-    """One service item's parsed original-language slides, plus source-provided grounding.
+    """One service item's parsed original-language slides.
 
     ``slides_hash`` is precomputed (``proclaim_lib.slides_hash``) so consumers and replay
-    never recompute it. ``existing_translation`` is the source's own translation of the item
-    (e.g. Proclaim's translation screen), joined and unsegmented, or None — the translation
-    worker forwards it to the model as grounding. It lives on the item (rather than behind a
-    live feed method) so a recorded snapshot carries everything a consumer needs.
+    never recompute it.
     """
 
     item_id: str
@@ -37,7 +34,6 @@ class FeedItem:
     slides: List[str]
     item_kind: str
     slides_hash: str
-    existing_translation: Optional[str] = None
 
     def to_json(self) -> Dict[str, Any]:
         return {
@@ -46,7 +42,6 @@ class FeedItem:
             'slides': list(self.slides),
             'itemKind': self.item_kind,
             'slidesHash': self.slides_hash,
-            'existingTranslation': self.existing_translation,
         }
 
     @classmethod
@@ -57,7 +52,6 @@ class FeedItem:
             slides=list(data['slides']),
             item_kind=data['itemKind'],
             slides_hash=data['slidesHash'],
-            existing_translation=data.get('existingTranslation'),
         )
 
 
@@ -103,6 +97,9 @@ class FeedSnapshot:
     active_item_id: Optional[str] = None
     active_slide_index: Optional[int] = None
     seq: int = 0
+    #: Why the source couldn't be read, or None when it could. Distinct from ``on_air``:
+    #: an off-air snapshot with an error means "couldn't ask", not "nothing is showing".
+    source_error: Optional[str] = None
 
     def to_json(self) -> Dict[str, Any]:
         return {
@@ -113,6 +110,7 @@ class FeedSnapshot:
             'activeItemId': self.active_item_id,
             'activeSlideIndex': self.active_slide_index,
             'seq': self.seq,
+            'sourceError': self.source_error,
         }
 
     @classmethod
@@ -129,6 +127,7 @@ class FeedSnapshot:
             active_item_id=data.get('activeItemId'),
             active_slide_index=data.get('activeSlideIndex'),
             seq=data.get('seq', 0),
+            source_error=data.get('sourceError'),
         )
 
 

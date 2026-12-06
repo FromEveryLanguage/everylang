@@ -1,5 +1,6 @@
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { InputLevelMinute } from "../src/liveAudioLevels.ts";
 
 /**
  * End-to-end tests for the *wiring*, not the pure helpers.
@@ -441,7 +442,7 @@ vi.mock("ws", () => ({ default: FakeGeminiSocket }));
 
 // ---------------------------------------------------------------------------
 
-const { TranslationBridge, SILENCE_THRESHOLD_DBFS, SILENCE_GATING_OFF_DBFS } = await import(
+const { TranslationBridge, PAUSE_DBFS, SILENCE_THRESHOLD_DBFS, SILENCE_GATING_OFF_DBFS } = await import(
   "./translation-bridge.ts"
 );
 
@@ -463,7 +464,7 @@ async function speak(track: FakeRemoteTrack, count = 3): Promise<void> {
 }
 
 /**
- * A 100ms frame loud enough to read as *voice* (~-18 dBFS, well above the -30 voice bar),
+ * A 100ms frame loud enough to read as *voice* (~-18 dBFS, well above the voice bar),
  * as opposed to the all-zero `FakeAudioFrame()` an open mic streams during a pause. The
  * silence-gating path only cares about this distinction: voice resets the suspend clock,
  * true silence does not.
@@ -1022,6 +1023,35 @@ describe("TranslationBridge (end-to-end, faked LiveKit + Gemini)", () => {
       ["fr", "Good morning."],
       ["es", "Buenos días."],
     ]);
+    await bridge.stop();
+  });
+
+  it("hands the once-a-minute input level to onInputLevel, for /status", async () => {
+    const levels: InputLevelMinute[] = [];
+    const { bridge, seated: mic } = await boot((room) => room.seatOrganizer(ORGANIZER), {
+      writesSourceTranscript: true,
+      onInputLevel: (entry) => levels.push(entry),
+    });
+
+    await speakVoice(mic, 3);
+    await holdSilence(mic, 61_000);
+    // One summary per minute, carrying the bars it was measured against. Gating is off
+    // here, so there is no voice bar to draw.
+    expect(levels.length).toBe(1);
+    expect(levels[0]).toMatchObject({ pauseDbfs: PAUSE_DBFS, voiceDbfs: null });
+    expect(levels[0].frames).toBeGreaterThan(3);
+    expect(typeof levels[0].at).toBe("number");
+    await bridge.stop();
+  });
+
+  it("does not report input levels from a bridge that isn't the source transcriber", async () => {
+    // Every bridge hears the same input; one copy is enough.
+    const levels: InputLevelMinute[] = [];
+    const { bridge, seated: mic } = await boot((room) => room.seatOrganizer(ORGANIZER), {
+      onInputLevel: (entry) => levels.push(entry),
+    });
+    await holdSilence(mic, 61_000);
+    expect(levels).toEqual([]);
     await bridge.stop();
   });
 

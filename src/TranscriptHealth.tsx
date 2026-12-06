@@ -19,6 +19,7 @@ import type * as Y from 'yjs';
 import { useStrings, resolveLocale } from './useLocale';
 import { useTranscriptSegments } from './useTranscriptSegments';
 import { useSourceLanguage } from './useSourceLanguage';
+import { useNow } from './useNow';
 import {
   liveTranscriptCodes,
   liveTranscriptLabel,
@@ -46,17 +47,6 @@ function useLiveTranscriptCodes(doc: Y.Doc): string[] {
     return () => doc.off('update', update);
   }, [doc]);
   return useMemo(() => (codesKey === '' ? [] : codesKey.split(',')), [codesKey]);
-}
-
-/** A monotonically re-rendering "now", ticking once a second while `active`. */
-function useNow(active: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!active) return;
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, [active]);
-  return now;
 }
 
 /** Collapse whitespace and take the last TAIL_CHARS for a compact preview. */

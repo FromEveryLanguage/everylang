@@ -244,7 +244,7 @@ export class SessionRegistry {
     writer: string,
     docId: string,
     now: Date = new Date(),
-    { standby = false }: { standby?: boolean } = {},
+    { standby = false, problem }: { standby?: boolean; problem?: string | null } = {},
   ): void {
     if (!isValidDocId(docId)) return;
     this.writers.set(`${writer}\u0000${docId}`, {
@@ -252,6 +252,7 @@ export class SessionRegistry {
       docId,
       at: now.toISOString(),
       ...(standby ? { standby } : {}),
+      ...(problem ? { problem } : {}),
     });
   }
 
@@ -271,13 +272,17 @@ export class SessionRegistry {
   private persist(): Promise<void> {
     const snapshot: RegistryFile = { version: 1, pin: this.pin, proposal: this.proposal };
     const serialized = JSON.stringify(snapshot, null, 2);
-    this.writeChain = this.writeChain.then(async () => {
+    // Mimic the logic of slideLibrary persist, catch errors from last attempt so chain doesn't break
+    const writePromise = this.writeChain.then(async () => {
       await fs.mkdir(path.dirname(this.filePath), { recursive: true });
       const tmp = `${this.filePath}.${process.pid}.tmp`;
       await fs.writeFile(tmp, serialized, 'utf-8');
       await fs.rename(tmp, this.filePath);
     });
-    return this.writeChain;
+    this.writeChain = writePromise.catch((err) => {
+      console.error('Failed to persist registry', err);
+    })
+    return writePromise;
   }
 }
 

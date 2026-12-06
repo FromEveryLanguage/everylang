@@ -151,22 +151,17 @@ describe('draftItemTranslations', () => {
     expect(call.contents[0].parts[0].text).not.toContain('reference_material');
   });
 
-  it('includes the general context and a cautious existing-translation section', async () => {
+  it('includes the general context', async () => {
     const { provider, generateContent } = fakeSilentProvider();
 
     await draftItemTranslations(provider, {
       sourceSlides: ['Hello'],
       targets: [{ language: 'French', isTranslationNeeded: [true], context: '' }],
       generalContext: 'PCA church; translations are for understanding, not singing.',
-      existingTranslation: 'Bonjour (peut-être généré par machine)',
     });
 
     const prompt = generateContent.mock.calls[0][0].contents[0].parts[0].text as string;
     expect(prompt).toContain('PCA church');
-    expect(prompt).toContain('existing_translation');
-    expect(prompt).toContain('Bonjour (peut-être généré par machine)');
-    // Framed cautiously, distinct from the trusted reference paste.
-    expect(prompt).toContain('may itself be machine-generated');
   });
 
   it('ignores out-of-range segmentIds and tolerates a minimal response', async () => {
@@ -192,7 +187,7 @@ describe('draftItemTranslations', () => {
     ]);
   });
 
-  it('captures the raw conversation verbatim and ends on the model end-of-turn', async () => {
+  it('captures the raw conversation verbatim and ends at set_translations, without a closing turn', async () => {
     const args = {
       languages: [{ language: 'French', segments: [{ segmentId: 0, translation: 'Bonjour' }] }],
     };
@@ -208,10 +203,11 @@ describe('draftItemTranslations', () => {
     });
 
     expect(result.French[0].translatedText).toBe('Bonjour');
-    // Two rounds: the set_translations call, then the closing turn with no calls.
-    expect(generateContent).toHaveBeenCalledTimes(2);
-    // Raw history kept verbatim: prompt, model tool call, our tool result, model closing text.
-    expect(captured?.map((c) => c.role)).toEqual(['user', 'model', 'user', 'model']);
+    // One round: a first draft ends at set_translations rather than paying for a turn that
+    // resends the whole history only to say "done".
+    expect(generateContent).toHaveBeenCalledTimes(1);
+    // Raw history kept verbatim and well-formed for a follow-up: prompt, tool call, our result.
+    expect(captured?.map((c) => c.role)).toEqual(['user', 'model', 'user']);
     expect(captured?.[1].parts?.[0].functionCall?.name).toBe('set_translations');
     expect(captured?.[2].parts?.[0].functionResponse?.name).toBe('set_translations');
   });
@@ -418,6 +414,48 @@ describe('revise_translation (targeted edits)', () => {
   });
 });
 
+describe('per-slide notes', () => {
+  const slides = ['Praise the Lord', 'Forever'];
+  const set = (segments: object[]) => ({
+    name: 'set_translations',
+    args: { languages: [{ language: 'French', segments }] },
+  });
+  const run = (rounds: Array<Array<{ name: string; args: object }>>) =>
+    runSlideTranslationAgent(fakeScriptedProvider(rounds), {
+      sourceSlides: slides,
+      messages: [{ role: 'user', parts: [{ text: 'prompt' }] }],
+      bibleLanguages: [],
+    });
+
+  it('attaches a note to the slide it was given with, trimmed, and to no other', async () => {
+    const result = await run([
+      [set([
+        { segmentId: 0, translation: 'Louez le Seigneur', note: '  Seigneur or Éternel?  ' },
+        { segmentId: 1, translation: 'Pour toujours', note: '   ' },
+      ])],
+    ]);
+    expect(result.translations.French.map((r) => r.note)).toEqual(['Seigneur or Éternel?', undefined]);
+  });
+
+  it('a rewrite without a note withdraws the one the slide had', async () => {
+    const result = await run([
+      [set([{ segmentId: 0, translation: 'Louez le Seigneur', note: 'Seigneur or Éternel?' }])],
+      [set([{ segmentId: 0, translation: "Louez l'Éternel" }])],
+    ]);
+    expect(result.translations.French[0]).not.toHaveProperty('note');
+  });
+
+  it('a revision withdraws the note, which stays in the conversation', async () => {
+    const result = await run([
+      [set([{ segmentId: 0, translation: 'Louez le Seigneur', note: 'Seigneur or Éternel?' }])],
+      [{ name: 'revise_translation', args: { language: 'French', segmentId: 0, find: 'le Seigneur', replace: "l'Éternel" } }],
+    ]);
+    expect(result.translations.French[0]).toMatchObject({ translatedText: "Louez l'Éternel" });
+    expect(result.translations.French[0]).not.toHaveProperty('note');
+    expect(JSON.stringify(result.messages)).toContain('Seigneur or Éternel?');
+  });
+});
+
 describe('token usage accounting', () => {
   it('sums usageMetadata across rounds, tolerating missing fields', () => {
     let usage = emptyUsage();
@@ -458,17 +496,19 @@ describe('token usage accounting', () => {
     const args = {
       languages: [{ language: 'French', segments: [{ segmentId: 0, translation: 'Bonjour' }] }],
     };
+    // Two rounds: a lookup (refused for missing arguments, so no network), then the draft.
+    const lookup = { name: 'lookup_bible_passage', args: {} };
     const callPart = { functionCall: { name: 'set_translations', args } };
     const generateContent = vi
       .fn()
       .mockResolvedValueOnce({
-        functionCalls: [{ name: 'set_translations', args }],
-        candidates: [{ content: { role: 'model', parts: [callPart] } }],
+        functionCalls: [lookup],
+        candidates: [{ content: { role: 'model', parts: [{ functionCall: lookup }] } }],
         usageMetadata: { promptTokenCount: 1000, cachedContentTokenCount: 0, candidatesTokenCount: 20, totalTokenCount: 1020 },
       })
       .mockResolvedValueOnce({
-        functionCalls: [],
-        candidates: [{ content: { role: 'model', parts: [{ text: 'Done.' }] } }],
+        functionCalls: [{ name: 'set_translations', args }],
+        candidates: [{ content: { role: 'model', parts: [callPart] } }],
         usageMetadata: { promptTokenCount: 1100, cachedContentTokenCount: 950, candidatesTokenCount: 10, totalTokenCount: 1110 },
       });
     const provider = {

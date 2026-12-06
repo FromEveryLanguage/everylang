@@ -296,35 +296,6 @@ def test_update_session_reads_date_given_once_per_presentation():
     assert feed.db.get_presentation.call_count == 1
 
 
-def test_existing_translation_screen_idx_cached_per_presentation():
-    """The translation-screen index is computed once per presentation, reused per item."""
-    feed = make_feed()
-    feed._presentation_id = "pres-1"
-    feed.db.get_presentation = mock.MagicMock(return_value={"content": {"VirtualScreens": "[]"}})
-
-    with mock.patch.object(pf, "get_translation_screen_idx", return_value=2) as gti, \
-         mock.patch.object(pf, "existing_translation_text", side_effect=lambda db, item, idx: f"{item}:{idx}"):
-        assert feed._existing_translation_for("i1") == "i1:2"
-        assert feed._existing_translation_for("i2") == "i2:2"
-
-    assert gti.call_count == 1
-    assert feed.db.get_presentation.call_count == 1
-
-
-def test_existing_translation_stamped_on_feed_item():
-    """_to_feed_item pulls the item's existing translation onto the FeedItem."""
-    feed = make_feed()
-    feed._presentation_id = "pres-1"
-    feed.db.get_presentation = mock.MagicMock(return_value={"content": {"VirtualScreens": "[]"}})
-
-    with mock.patch.object(pf, "get_translation_screen_idx", return_value=1), \
-         mock.patch.object(pf, "existing_translation_text", return_value="Bonjou"):
-        item = feed._to_feed_item(ServiceItemWithSlides("i1", "Song", ["Hello"], "Content"))
-
-    assert item.existing_translation == "Bonjou"
-    assert item.slides_hash
-
-
 def test_parse_date_given_variants():
     """DateGiven parsing accepts plain dates (and a stray time), rejects junk."""
     parse = ProclaimFeed._parse_date_given
@@ -337,7 +308,7 @@ def test_parse_date_given_variants():
 
 
 def test_reset_clears_caches():
-    """reset() drops parsed items, revisions, order, session, and screen-idx caches."""
+    """reset() drops parsed items, revisions, order, and session caches."""
     feed = make_feed()
     feed._items = {"i1": object()}
     feed._item_revisions = {"i1": "r"}
@@ -345,7 +316,6 @@ def test_reset_clears_caches():
     feed._awaiting = {"i1": (0, 0, 5.0)}
     feed._order = ["i1"]
     feed._session_pres_id = "pres-1"
-    feed._translation_screen_idx = 3
 
     feed.reset()
 
@@ -355,4 +325,49 @@ def test_reset_clears_caches():
     assert feed._awaiting == {}
     assert feed._order == []
     assert feed._session_pres_id is None
-    assert feed._translation_screen_idx is None
+
+
+def _raising(exc):
+    return mock.AsyncMock(side_effect=exc)
+
+
+async def test_unreachable_proclaim_is_reported_not_mistaken_for_off_air(caplog):
+    """Proclaim refusing connections (running, port not listening) must not look like a
+    quiet off-air booth: the snapshot carries why, and the log says it once at WARNING."""
+    import httpx
+
+    feed = make_feed()
+    request = httpx.Request("GET", "http://127.0.0.1:52195/onair/session")
+    feed.client.get_status = _raising(httpx.ConnectError("refused", request=request))
+
+    with caplog.at_level("INFO", logger=pf.logger.name):
+        first = await feed.poll()
+        second = await feed.poll()
+
+    assert first.on_air is False
+    assert first.source_error and "Connection refused" in first.source_error
+    assert second.source_error == first.source_error
+    warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnings) == 1  # on the change, not on every poll
+
+    # Back to merely off air (a 404 is Proclaim answering "nothing on air").
+    feed.client.get_status = mock.AsyncMock(return_value={})
+    caplog.clear()
+    with caplog.at_level("INFO", logger=pf.logger.name):
+        recovered = await feed.poll()
+    assert recovered.on_air is False
+    assert recovered.source_error is None
+    assert any("reachable again" in r.getMessage() for r in caplog.records)
+
+
+async def test_http_error_from_proclaim_is_reported():
+    import httpx
+
+    feed = make_feed()
+    request = httpx.Request("GET", "http://127.0.0.1:52195/onair/statusChanged")
+    response = httpx.Response(500, request=request)
+    feed.client.get_status = _raising(httpx.HTTPStatusError("boom", request=request, response=response))
+
+    snap = await feed.poll()
+
+    assert snap.source_error == "Proclaim answered HTTP 500 for /onair/statusChanged"

@@ -49,10 +49,19 @@ an incident happens that this list would not have caught, add a line.
       and `This machine is the slide source being followed` once a show goes on air — see
       [CURRENT_SESSION.md](CURRENT_SESSION.md). A `Could not send snapshot (HTTP 401 …)` line
       means the write key; anything else repeating means the server is unreachable.
+- [ ] Quit Proclaim with the service running: within ~10 s its log warns `Connection refused
+      at …`, and its row under "Who is writing where" on `/status` shows that line in red.
+      Relaunch Proclaim: the log says `Proclaim is reachable again` and the red line goes.
+      (A red line with Proclaim visibly open is the "running but not listening" case —
+      check Proclaim's remote/local API setting, or restart Proclaim.)
 - [ ] Server log shows `[write-auth] … /api/proclaim/snapshot key=<the Mac's label> → ok`.
 - [ ] Advance a slide in Proclaim; current-slide view updates on both devices within ~2 s.
 - [ ] Slide translations show for the on-air item (server log: `[slides] translated ahead: …`);
       review screen loads its conversation.
+- [ ] `/status` → "Slide translation": every item with text is counted as translated, and
+      nothing is listed beneath the summary. A listed item says what is wrong: its last run
+      failed (see the server log / PostHog), it is partly or not translated, or it was
+      translated more than once (paid twice for the same slides).
 - [ ] Restart the service mid-show: slides keep showing, and the server log shows **no**
       new `translated ahead` lines for items already translated.
 - [ ] `/status` shows the Proclaim service's SHA/branch, and no "update pending" flag
@@ -61,7 +70,9 @@ an incident happens that this list would not have caught, add a line.
 ## 3b. Current session (#111)
 
 - [ ] `/status` "Current session" names the doc this browser is on, and says where it came
-      from (pinned / proposed / today's date).
+      from (pinned / proposed / today's date). It is collapsed to that one line unless
+      something needs attention (a pin, a failed pin change, a writer elsewhere or reporting
+      a problem); click it to see the writers and the pin control.
 - [ ] "Who is writing where" lists the Proclaim service and the editor browsers, all green
       (same doc). Any amber row is a component writing somewhere else — fix that first.
 - [ ] Pin a scratch doc from `/status`, reload a viewer: it lands on the pinned doc. Clear
@@ -96,12 +107,13 @@ an incident happens that this list would not have caught, add a line.
       speech must start a *new* utterance with a pause divider covering the outage, not get
       glued onto the sentence that was in flight when the server went down.
 - [ ] **The LiveKit full reconnect** (the 2026-07-12 outage — see
-      [live-audio-resilience.md](live-audio-resilience.md)). With a bridge running and the
+      [live-audio-journal.md](live-audio-journal.md)). With a bridge running and the
       speaker talking, force the reconnect that once deafened every translator for six
       minutes:
 
       curl -X POST localhost:8000/api/livekit/translate/simulate \
         -H 'content-type: application/json' \
+        -H "x-write-key: $WRITE_KEY" \
         -d '{"sessionId":"doc-YYYY-MM-DD","scenario":"fullReconnect"}'
 
       Translated audio and transcript must resume within a few seconds. In the server log:
@@ -125,15 +137,23 @@ Non-English speaker (only when the service isn't in English):
       **English appears in the language list as an ordinary target**. Choosing English gets a
       `translator-en` bot and English audio; choosing the spoken language gets the speaker's
       own voice and no bot (the broadcast dashboard shows no `translator-<spoken>` bridge).
+- [ ] Within a minute or two of going live, `/status` **Sound board input** shows a reading,
+      and while you talk its strip cell is green. Mute the channel on the board for a full
+      minute: that minute reads as muted. While talking, the bands should sit well above the
+      dashed pause bar with their bottoms (the gaps between words) reaching under it; if they
+      don't, recalibrate ([LIVE_AUDIO_CALIBRATION.md](LIVE_AUDIO_CALIBRATION.md)).
 
 Cost path (only when `LIVE_AUDIO_SILENCE_THRESHOLD_DBFS` names a level — off by default; the
 startup log line reports which):
 
-- [ ] **Silence suspend/resume**: stay silent >30 s (server logs "Suspending Gemini after…");
-      then speak — the first words resume translation ("resuming Gemini after…") without the
-      listener resubscribing.
-- [ ] With the threshold **unset**, the opposite: stay silent >30 s and confirm no
-      "Suspending Gemini" line appears, with the mic both open-but-quiet and fully muted.
+- [ ] **Silence suspend/resume**: mute the channel on the board for >30 s (server logs
+      "Suspending Gemini after…"); unmute and speak — the first words resume translation
+      ("resuming Gemini after…") without the listener resubscribing.
+- [ ] An **open but quiet** channel does *not* suspend: stay quiet >30 s with the channel up
+      and confirm no "Suspending Gemini" line. (At the template's level only a muted channel
+      suspends; if this one fails, the bar is inside room tone.)
+- [ ] With the threshold **unset**, nothing suspends: mute for >30 s and confirm no
+      "Suspending Gemini" line appears.
 
 ## 5. TTS (text-to-speech on translated notes)
 

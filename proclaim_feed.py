@@ -3,7 +3,7 @@
 ``ProclaimClient`` talks to Proclaim's local HTTP API; ``ProclaimFeed`` wraps it plus the
 SQLite DB and the parsing helpers in ``proclaim_lib`` to produce a ``FeedSnapshot`` each
 poll. The feed owns everything Proclaim-specific — the on-air check, the parse/revision
-cache, the order-sync throttle, the show-date read, and the existing-translation grounding —
+cache, the order-sync throttle, and the show-date read —
 so its consumers (the Yjs publisher, the translation worker) never touch Proclaim.
 
 This module is import-clean: no env is read and no telemetry is configured at import time.
@@ -22,8 +22,6 @@ import httpx
 from proclaim_lib import (
     ProclaimDB,
     dotnet_ticks_to_unix_seconds,
-    existing_translation_text,
-    get_translation_screen_idx,
     modified_to_unix_seconds,
     parse_item_original,
     service_item_signatures,
@@ -82,7 +80,7 @@ class ProclaimClient:
         r = await self.http_client.get(url, headers=headers, timeout=timeout)
         # 404 just means that the presentation is off air, so return empty status instead of raising
         if r.status_code == 404:
-            logging.info("Presentation is currently off air")
+            logger.debug("Presentation is currently off air")
             return {}
         r.raise_for_status()
         status = r.json()
@@ -96,9 +94,7 @@ class ProclaimFeed:
     ``poll`` never raises on a source problem (an unreachable/off-air Proclaim yields an
     off-air snapshot). Items are re-parsed when their Proclaim ``localRevision``
     signature changes, and keep being re-parsed on every order sync until the DB row
-    shows it has caught up (the DB can lag the API). ``existing_translation`` grounding
-    is stamped onto each item at parse time so downstream consumers (and, later, a
-    replay feed) need no DB access.
+    shows it has caught up (the DB can lag the API).
     """
 
     def __init__(
@@ -116,6 +112,9 @@ class ProclaimFeed:
         self.revision_settle_timeout = revision_settle_timeout
         self._report_exception = report_exception or (lambda _e: None)
         self._seq = 0
+        # Why the last status poll failed, or None. Kept across reset(): it describes
+        # Proclaim, not the doc.
+        self._source_error: Optional[str] = None
         self.reset()
 
     @property
@@ -136,8 +135,6 @@ class ProclaimFeed:
         self._presentation_id: Optional[str] = None
         self._session: Optional[SessionInfo] = None
         self._session_pres_id: Optional[str] = None
-        self._translation_screen_pres_id: Optional[str] = None
-        self._translation_screen_idx: Optional[int] = None
         logger.debug("ProclaimFeed caches reset")
 
     # -- polling ---------------------------------------------------------------
@@ -157,6 +154,7 @@ class ProclaimFeed:
                 active_item_id=None,
                 active_slide_index=None,
                 seq=self._seq,
+                source_error=self._source_error,
             )
 
         self._presentation_id = status.get('presentationId') or self._presentation_id
@@ -190,19 +188,49 @@ class ProclaimFeed:
     async def _fetch_status(self) -> Optional[Dict[str, Any]]:
         """Fetch current Proclaim status, or None when off air / unreachable.
 
-        Expected connectivity hiccups are swallowed (return None); they never raise, so a
-        Proclaim blip can't propagate into the runtime's connection handling.
+        Never raises, so a Proclaim blip can't propagate into the pusher. Off air (a 404)
+        and unreachable both return None; the difference is kept in ``_source_error`` and
+        rides the snapshot, because they need opposite responses from the operator.
         """
         try:
             status = await self.client.get_status()
-            return status or None
         except httpx.ConnectError:
-            logger.debug("Proclaim not reachable (not running?)")
+            # Nothing listening. "Not running" and "running, API not listening" are
+            # indistinguishable here and need different fixes, so the message names both.
+            self._note_source_error(
+                f"Connection refused at {self.base_url}: Proclaim is not running, "
+                f"or is running but its local API is not listening"
+            )
+            return None
+        except httpx.TimeoutException:
+            self._note_source_error(f"Proclaim did not answer at {self.base_url} (timed out)")
+            return None
+        except httpx.HTTPStatusError as e:
+            self._note_source_error(
+                f"Proclaim answered HTTP {e.response.status_code} for {e.request.url.path}", e
+            )
             return None
         except httpx.HTTPError as e:
-            logger.error(f"Error polling Proclaim: {e}")
-            self._report_exception(e)
+            self._note_source_error(f"Error polling Proclaim: {e!r}", e)
             return None
+        self._note_source_error(None)
+        return status or None
+
+    def _note_source_error(self, error: Optional[str], exc: Optional[Exception] = None) -> None:
+        """Log (and report) when Proclaim's reachability *changes*, not on every poll.
+
+        WARNING, not DEBUG: an unreachable Proclaim means no slides, and the default log
+        level must show it.
+        """
+        if error == self._source_error:
+            return
+        previous, self._source_error = self._source_error, error
+        if error is None:
+            logger.info(f"Proclaim is reachable again (was: {previous})")
+        else:
+            logger.warning(error)
+            if exc is not None:
+                self._report_exception(exc)
 
     async def _fetch_onair_presentation(self) -> Optional[Dict[str, Any]]:
         """Fetch the full on-air service order, or None on failure (swallowed like status)."""
@@ -307,39 +335,14 @@ class ProclaimFeed:
             )
 
     def _to_feed_item(self, parsed) -> FeedItem:
-        """Convert a parsed ServiceItemWithSlides into a FeedItem with hash + grounding."""
+        """Convert a parsed ServiceItemWithSlides into a FeedItem with its hash."""
         return FeedItem(
             item_id=parsed.itemId,
             title=parsed.title,
             slides=parsed.slides,
             item_kind=parsed.itemKind,
             slides_hash=slides_hash(parsed.slides),
-            existing_translation=self._existing_translation_for(parsed.itemId),
         )
-
-    def _existing_translation_for(self, item_id: str) -> Optional[str]:
-        """Proclaim's own translation-screen text for an item, joined, or None.
-
-        The translation-screen index is a presentation-level property, computed once per
-        presentation and cached. Best-effort: any DB/parse problem yields None.
-        """
-        presentation_id = self._presentation_id
-        if not presentation_id:
-            return None
-        try:
-            if self._translation_screen_pres_id != presentation_id:
-                presentation = self.db.get_presentation(presentation_id)
-                content = presentation.get('content') if presentation else None
-                self._translation_screen_idx = (
-                    get_translation_screen_idx(content) if content else None
-                )
-                self._translation_screen_pres_id = presentation_id
-            if self._translation_screen_idx is None:
-                return None
-            return existing_translation_text(self.db, item_id, self._translation_screen_idx)
-        except Exception as e:
-            logger.debug(f"No existing translation for {item_id}: {e}")
-            return None
 
     # -- session date ----------------------------------------------------------
 

@@ -126,10 +126,7 @@ export interface AppStrings {
   // Status / admin page (skeleton for #72)
   statusTitle: string;
   statusHealthTitle: string;
-  statusHealthPlaceholder: string;
   statusNotReporting: string;
-  statusCanaryTitle: string;
-  statusCanaryPlaceholder: string;
   statusExportTitle: string;
   statusExportDescription: string;
   statusTranscriptsTitle: string;
@@ -141,6 +138,37 @@ export interface AppStrings {
   statusLiveAudioBilling: string;
   /** Live-audio tile when Gemini keeps failing for any other reason. */
   statusLiveAudioError: string;
+  /** Slide-translation progress on /status (src/TranslationProgress.tsx). */
+  statusSlidesTitle: string;
+  statusSlidesNotReporting: string;
+  /** {done} {total} {drafted} {reused} {noText} */
+  statusSlidesSummary: string;
+  statusSlidesFailed: string;
+  statusSlidesPartial: string;
+  statusSlidesUntranslated: string;
+  /** {n} */
+  statusSlidesRepeated: string;
+  /** Sound-board level chart on /status (src/InputLevels.tsx). */
+  statusInputLevelsTitle: string;
+  statusInputLevelsEmpty: string;
+  statusInputLevelsLastMinute: string;
+  statusInputLevelsMedian: string;
+  statusInputLevelsLoud: string;
+  statusInputLevelsQuiet: string;
+  statusInputLevelsPauses: string;
+  statusInputLevelsMuted: string;
+  statusInputLevelsNoTranscript: string;
+  statusInputLevelsStale: string;
+  statusInputLevelsLegendWords: string;
+  statusInputLevelsLegendNoWords: string;
+  statusInputLevelsLegendPauseBar: string;
+  statusInputLevelsLegendVoiceBar: string;
+  statusInputLevelsLegendMuted: string;
+  statusInputLevelsHelpSummary: string;
+  statusInputLevelsHelpBands: string;
+  statusInputLevelsHelpMuted: string;
+  statusInputLevelsHelpRed: string;
+  statusInputLevelsHelpCalibrate: string;
 
   // Layout diagram component labels
 
@@ -157,15 +185,15 @@ export interface AppStrings {
   referenceCheckAgent: string;
   referenceCheckSimilarityTitle: string;
   save: string;
-  saveAll: string;
   saving: string;
-  statusReviewed: string;
+  statusSaved: string;
+  /** A library entry that is a machine draft nobody has approved yet. */
+  statusSavedDraft: string;
   statusUnsaved: string;
   reviewSourceHeader: string;
   noSlidesToReview: string;
   editorOnlyReview: string;
   reviewSlidesLink: string;
-  unreviewedBadge: string;
   conversationHeader: string;
   noConversation: string;
   followUpPlaceholder: string;
@@ -284,10 +312,7 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     statusWritersStandby: 'standby (not shown)',
     statusTitle: 'Session status',
     statusHealthTitle: 'Component health',
-    statusHealthPlaceholder: 'Live component heartbeats will appear here.',
     statusNotReporting: 'Not yet reporting',
-    statusCanaryTitle: 'Preflight canary',
-    statusCanaryPlaceholder: 'A pre-service end-to-end check will run here.',
     statusExportTitle: 'Session export',
     statusExportDescription:
       'Download this session’s notes, slide translations, and live transcripts as a single readable HTML file.',
@@ -298,6 +323,33 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     statusUpdatePending: 'Update pending — restart the service',
     statusLiveAudioBilling: 'Gemini billing problem — check AI Studio credits',
     statusLiveAudioError: 'Gemini error',
+    statusSlidesTitle: 'Slide translation',
+    statusSlidesNotReporting: 'Translate-ahead hasn’t run in this session yet.',
+    statusSlidesSummary: '{done} of {total} items translated · {drafted} drafted, {reused} reused · {noText} without text',
+    statusSlidesFailed: 'last run failed',
+    statusSlidesPartial: 'partly translated',
+    statusSlidesUntranslated: 'not translated',
+    statusSlidesRepeated: 'translated {n} times',
+    statusInputLevelsTitle: 'Sound board input',
+    statusInputLevelsEmpty: 'No input level reported yet. A reading arrives once a minute while the translator is running.',
+    statusInputLevelsLastMinute: 'Last minute',
+    statusInputLevelsMedian: 'median',
+    statusInputLevelsLoud: 'loud',
+    statusInputLevelsQuiet: 'quiet',
+    statusInputLevelsPauses: 'pauses',
+    statusInputLevelsMuted: 'Channel silent: muted on the board, or no feed',
+    statusInputLevelsNoTranscript: 'Voice in, but no transcript out',
+    statusInputLevelsStale: 'No reading lately. Is the translator running?',
+    statusInputLevelsLegendWords: 'words transcribed',
+    statusInputLevelsLegendNoWords: 'voice, no words',
+    statusInputLevelsLegendPauseBar: 'pause bar',
+    statusInputLevelsLegendVoiceBar: 'voice bar',
+    statusInputLevelsLegendMuted: 'muted',
+    statusInputLevelsHelpSummary: 'How to read this',
+    statusInputLevelsHelpBands: 'While someone talks, the blue bands should sit well above the dashed pause line, with their bottoms (the gaps between words) dipping below it. Bands hugging the line mean session swaps will land mid-word; bands far below everything mean the send to this channel is low.',
+    statusInputLevelsHelpMuted: 'A grey stub at the bottom is a minute the channel was muted. The amber voice line, when silence gating is on, should be under every band: only muted minutes may fall below it.',
+    statusInputLevelsHelpRed: 'Red under healthy bands means Gemini heard speech and wrote nothing. That is not a level problem; the one time it happened, the next session swap (Gemini swaps every ~10 minutes) cleared it.',
+    statusInputLevelsHelpCalibrate: 'New sound board, channel or gain? Recalibrate after one service:',
     slideReviewTitle: 'Slide Translation Review',
     loadOnAirItem: 'Load on-air item',
     reTranslate: 'Re-translate',
@@ -310,15 +362,14 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     referenceCheckAgent: 'Translation’s wording',
     referenceCheckSimilarityTitle: 'How much of the published wording the translation kept',
     save: 'Save',
-    saveAll: 'Save all reviewed',
     saving: 'Saving…',
-    statusReviewed: 'Reviewed',
+    statusSaved: 'Saved',
+    statusSavedDraft: 'Saved machine draft — not reviewed',
     statusUnsaved: 'Unsaved',
     reviewSourceHeader: 'Source',
     noSlidesToReview: 'Select a service item, or load the on-air item, to review its slides.',
     editorOnlyReview: 'Open this page with #editor to edit and save translations.',
     reviewSlidesLink: 'Review Slide Translations',
-    unreviewedBadge: 'unreviewed',
     conversationHeader: 'Agent conversation',
     noConversation: 'No conversation yet — Re-translate to start one.',
     followUpPlaceholder: 'Ask a question or give feedback…',
@@ -431,10 +482,7 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     statusWritersStandby: 'en attente (non affiché)',
     statusTitle: 'État de la session',
     statusHealthTitle: 'État des composants',
-    statusHealthPlaceholder: 'L’état en direct des composants apparaîtra ici.',
     statusNotReporting: 'Pas encore de données',
-    statusCanaryTitle: 'Vérification préalable',
-    statusCanaryPlaceholder: 'Un contrôle de bout en bout avant le service s’exécutera ici.',
     statusExportTitle: 'Exporter la session',
     statusExportDescription:
       'Téléchargez les notes, les traductions de diapositives et les transcriptions en direct de cette session dans un seul fichier HTML lisible.',
@@ -445,6 +493,33 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     statusUpdatePending: 'Mise à jour en attente — redémarrez le service',
     statusLiveAudioBilling: 'Problème de facturation Gemini — vérifiez les crédits AI Studio',
     statusLiveAudioError: 'Erreur Gemini',
+    statusSlidesTitle: 'Traduction des diapositives',
+    statusSlidesNotReporting: 'La traduction anticipée n’a pas encore tourné pour cette session.',
+    statusSlidesSummary: '{done} éléments traduits sur {total} · {drafted} rédigés, {reused} réutilisés · {noText} sans texte',
+    statusSlidesFailed: 'dernier essai échoué',
+    statusSlidesPartial: 'traduit en partie',
+    statusSlidesUntranslated: 'non traduit',
+    statusSlidesRepeated: 'traduit {n} fois',
+    statusInputLevelsTitle: 'Entrée de la table de mixage',
+    statusInputLevelsEmpty: 'Aucun niveau d’entrée pour l’instant. Une mesure arrive chaque minute pendant que le traducteur tourne.',
+    statusInputLevelsLastMinute: 'Dernière minute',
+    statusInputLevelsMedian: 'médiane',
+    statusInputLevelsLoud: 'fort',
+    statusInputLevelsQuiet: 'faible',
+    statusInputLevelsPauses: 'pauses',
+    statusInputLevelsMuted: 'Canal muet : coupé sur la table, ou pas de signal',
+    statusInputLevelsNoTranscript: 'De la voix entre, mais aucune transcription ne sort',
+    statusInputLevelsStale: 'Aucune mesure récente. Le traducteur tourne-t-il ?',
+    statusInputLevelsLegendWords: 'mots transcrits',
+    statusInputLevelsLegendNoWords: 'voix, sans mots',
+    statusInputLevelsLegendPauseBar: 'seuil de pause',
+    statusInputLevelsLegendVoiceBar: 'seuil de voix',
+    statusInputLevelsLegendMuted: 'coupé',
+    statusInputLevelsHelpSummary: 'Comment lire ce graphique',
+    statusInputLevelsHelpBands: 'Quand quelqu’un parle, les bandes bleues doivent se tenir bien au-dessus de la ligne de pause en pointillés, leur bas (les silences entre les mots) passant en dessous. Des bandes collées à la ligne signifient que les changements de session tomberont au milieu d’un mot ; des bandes tout en bas signifient que le niveau envoyé sur ce canal est faible.',
+    statusInputLevelsHelpMuted: 'Un petit trait gris en bas est une minute où le canal était coupé. La ligne de voix orange, quand la coupure sur silence est activée, doit passer sous toutes les bandes : seules les minutes coupées peuvent tomber en dessous.',
+    statusInputLevelsHelpRed: 'Du rouge sous des bandes normales signifie que Gemini a entendu la parole sans rien écrire. Ce n’est pas un problème de niveau ; la seule fois où c’est arrivé, le changement de session suivant (Gemini en change toutes les ~10 minutes) l’a réglé.',
+    statusInputLevelsHelpCalibrate: 'Nouvelle table, nouveau canal ou gain modifié ? Recalibrez après un service :',
     slideReviewTitle: 'Révision des traductions de diapositives',
     loadOnAirItem: 'Charger l’élément à l’antenne',
     reTranslate: 'Retraduire',
@@ -457,15 +532,14 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     referenceCheckAgent: 'Formulation de la traduction',
     referenceCheckSimilarityTitle: 'Part du texte publié conservée par la traduction',
     save: 'Enregistrer',
-    saveAll: 'Tout enregistrer',
     saving: 'Enregistrement…',
-    statusReviewed: 'Révisé',
+    statusSaved: 'Enregistré',
+    statusSavedDraft: 'Brouillon automatique enregistré — non relu',
     statusUnsaved: 'Non enregistré',
     reviewSourceHeader: 'Source',
     noSlidesToReview: 'Choisissez un élément du service, ou chargez l’élément à l’antenne, pour réviser ses diapositives.',
     editorOnlyReview: 'Ouvrez cette page avec #editor pour modifier et enregistrer les traductions.',
     reviewSlidesLink: 'Réviser les traductions de diapositives',
-    unreviewedBadge: 'non révisé',
     conversationHeader: 'Conversation avec l’agent',
     noConversation: 'Aucune conversation pour l’instant — cliquez sur Retraduire pour en démarrer une.',
     followUpPlaceholder: 'Posez une question ou donnez un retour…',
@@ -578,10 +652,7 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     statusWritersStandby: 'en espera (no se muestra)',
     statusTitle: 'Estado de la sesión',
     statusHealthTitle: 'Estado de los componentes',
-    statusHealthPlaceholder: 'El estado en vivo de los componentes aparecerá aquí.',
     statusNotReporting: 'Sin datos todavía',
-    statusCanaryTitle: 'Verificación previa',
-    statusCanaryPlaceholder: 'Aquí se ejecutará una comprobación de extremo a extremo antes del servicio.',
     statusExportTitle: 'Exportar sesión',
     statusExportDescription:
       'Descargue las notas, las traducciones de diapositivas y las transcripciones en vivo de esta sesión en un solo archivo HTML legible.',
@@ -592,6 +663,33 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     statusUpdatePending: 'Actualización pendiente — reinicie el servicio',
     statusLiveAudioBilling: 'Problema de facturación de Gemini — revise los créditos de AI Studio',
     statusLiveAudioError: 'Error de Gemini',
+    statusSlidesTitle: 'Traducción de diapositivas',
+    statusSlidesNotReporting: 'La traducción anticipada aún no se ha ejecutado en esta sesión.',
+    statusSlidesSummary: '{done} de {total} elementos traducidos · {drafted} redactados, {reused} reutilizados · {noText} sin texto',
+    statusSlidesFailed: 'el último intento falló',
+    statusSlidesPartial: 'traducido en parte',
+    statusSlidesUntranslated: 'sin traducir',
+    statusSlidesRepeated: 'traducido {n} veces',
+    statusInputLevelsTitle: 'Entrada de la mesa de sonido',
+    statusInputLevelsEmpty: 'Aún no hay nivel de entrada. Llega una medición por minuto mientras el traductor está en marcha.',
+    statusInputLevelsLastMinute: 'Último minuto',
+    statusInputLevelsMedian: 'mediana',
+    statusInputLevelsLoud: 'fuerte',
+    statusInputLevelsQuiet: 'bajo',
+    statusInputLevelsPauses: 'pausas',
+    statusInputLevelsMuted: 'Canal en silencio: silenciado en la mesa, o sin señal',
+    statusInputLevelsNoTranscript: 'Entra voz, pero no sale transcripción',
+    statusInputLevelsStale: 'Sin mediciones recientes. ¿Está en marcha el traductor?',
+    statusInputLevelsLegendWords: 'palabras transcritas',
+    statusInputLevelsLegendNoWords: 'voz, sin palabras',
+    statusInputLevelsLegendPauseBar: 'umbral de pausa',
+    statusInputLevelsLegendVoiceBar: 'umbral de voz',
+    statusInputLevelsLegendMuted: 'silenciado',
+    statusInputLevelsHelpSummary: 'Cómo leer esto',
+    statusInputLevelsHelpBands: 'Mientras alguien habla, las bandas azules deben quedar bien por encima de la línea de pausa discontinua, con su parte baja (los silencios entre palabras) bajando de ella. Bandas pegadas a la línea significan que los cambios de sesión caerán a mitad de palabra; bandas muy abajo significan que el envío a este canal es bajo.',
+    statusInputLevelsHelpMuted: 'Una marca gris abajo es un minuto con el canal silenciado. La línea de voz ámbar, cuando el corte por silencio está activo, debe quedar bajo todas las bandas: solo los minutos silenciados pueden caer por debajo.',
+    statusInputLevelsHelpRed: 'Rojo bajo bandas normales significa que Gemini oyó habla y no escribió nada. No es un problema de nivel; la única vez que pasó, el siguiente cambio de sesión (Gemini cambia cada ~10 minutos) lo resolvió.',
+    statusInputLevelsHelpCalibrate: '¿Mesa, canal o ganancia nuevos? Vuelva a calibrar después de un servicio:',
     slideReviewTitle: 'Revisi\u00f3n de traducciones de diapositivas',
     loadOnAirItem: 'Cargar elemento al aire',
     reTranslate: 'Retraducir',
@@ -604,15 +702,14 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     referenceCheckAgent: 'Redacci\u00f3n de la traducci\u00f3n',
     referenceCheckSimilarityTitle: 'Cu\u00e1nto del texto publicado conserv\u00f3 la traducci\u00f3n',
     save: 'Guardar',
-    saveAll: 'Guardar todo',
     saving: 'Guardando\u2026',
-    statusReviewed: 'Revisado',
+    statusSaved: 'Guardado',
+    statusSavedDraft: 'Borrador automático guardado — sin revisar',
     statusUnsaved: 'Sin guardar',
     reviewSourceHeader: 'Fuente',
     noSlidesToReview: 'Seleccione un elemento del servicio, o cargue el elemento al aire, para revisar sus diapositivas.',
     editorOnlyReview: 'Abra esta p\u00e1gina con #editor para editar y guardar traducciones.',
     reviewSlidesLink: 'Revisar traducciones de diapositivas',
-    unreviewedBadge: 'sin revisar',
     conversationHeader: 'Conversación con el agente',
     noConversation: 'Aún no hay conversación — pulse Retraducir para iniciar una.',
     followUpPlaceholder: 'Haga una pregunta o dé su opinión…',
@@ -725,10 +822,7 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     statusWritersStandby: 'an atant (pa parèt)',
     statusTitle: 'Estati sesyon an',
     statusHealthTitle: 'Estati konpozan yo',
-    statusHealthPlaceholder: 'Estati konpozan yo an dirèk ap parèt isit la.',
     statusNotReporting: 'Poko gen done',
-    statusCanaryTitle: 'Tchèk anvan sèvis la',
-    statusCanaryPlaceholder: 'Yon tchèk konplè anvan sèvis la ap fèt isit la.',
     statusExportTitle: 'Ekspòte sesyon an',
     statusExportDescription:
       'Telechaje nòt yo, tradiksyon dyapozitiv yo, ak transkripsyon an dirèk sesyon sa a nan yon sèl fichye HTML ki fasil pou li.',
@@ -739,6 +833,33 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     statusUpdatePending: 'Gen yon mizajou k ap tann — rekòmanse sèvis la',
     statusLiveAudioBilling: 'Pwoblèm peman Gemini — tcheke kredi AI Studio yo',
     statusLiveAudioError: 'Erè Gemini',
+    statusSlidesTitle: 'Tradiksyon dyapozitiv',
+    statusSlidesNotReporting: 'Tradiksyon davans lan poko janm mache nan sesyon sa a.',
+    statusSlidesSummary: '{done} sou {total} eleman tradui · {drafted} redije, {reused} reitilize · {noText} san tèks',
+    statusSlidesFailed: 'dènye esè a echwe',
+    statusSlidesPartial: 'tradui an pati',
+    statusSlidesUntranslated: 'pa tradui',
+    statusSlidesRepeated: 'tradui {n} fwa',
+    statusInputLevelsTitle: 'Antre tab son an',
+    statusInputLevelsEmpty: 'Poko gen nivo antre. Yon mezi rive chak minit pandan tradiktè a ap mache.',
+    statusInputLevelsLastMinute: 'Dènye minit',
+    statusInputLevelsMedian: 'medyàn',
+    statusInputLevelsLoud: 'fò',
+    statusInputLevelsQuiet: 'fèb',
+    statusInputLevelsPauses: 'poz',
+    statusInputLevelsMuted: 'Kanal la an silans: koupe sou tab la, oswa pa gen siyal',
+    statusInputLevelsNoTranscript: 'Vwa ap antre, men pa gen transkripsyon k ap soti',
+    statusInputLevelsStale: 'Pa gen mezi dènyèman. Èske tradiktè a ap mache?',
+    statusInputLevelsLegendWords: 'mo ki transkri',
+    statusInputLevelsLegendNoWords: 'vwa, san mo',
+    statusInputLevelsLegendPauseBar: 'limit poz',
+    statusInputLevelsLegendVoiceBar: 'limit vwa',
+    statusInputLevelsLegendMuted: 'koupe',
+    statusInputLevelsHelpSummary: 'Kijan pou li sa a',
+    statusInputLevelsHelpBands: 'Pandan yon moun ap pale, bann ble yo dwe rete byen anwo liy poz an tirè a, ak anba yo (espas ant mo yo) desann pi ba li. Si bann yo kole sou liy lan, chanjman sesyon yo ap tonbe nan mitan yon mo; si bann yo byen ba anba tout bagay, nivo ki voye sou kanal sa a twò fèb.',
+    statusInputLevelsHelpMuted: 'Yon ti mak gri anba a se yon minit kanal la te koupe. Liy vwa jòn nan, lè koupe sou silans aktive, dwe rete anba tout bann yo: se sèlman minit ki koupe ki ka tonbe pi ba li.',
+    statusInputLevelsHelpRed: 'Wouj anba bann ki nòmal vle di Gemini tande pawòl men li pa ekri anyen. Se pa yon pwoblèm nivo; sèl fwa sa te rive, chanjman sesyon ki te vini apre a (Gemini chanje chak ~10 minit) te regle l.',
+    statusInputLevelsHelpCalibrate: 'Nouvo tab son, nouvo kanal oswa gain ki chanje? Rekalibre apre yon sèvis:',
     slideReviewTitle: 'Revizyon Tradiksyon Diapozitiv',
     loadOnAirItem: 'Chaje eleman k ap pase a',
     reTranslate: 'Retradui',
@@ -751,15 +872,14 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     referenceCheckAgent: 'Fason tradiksyon an di li',
     referenceCheckSimilarityTitle: 'Konbyen nan tèks pibliye a tradiksyon an kenbe',
     save: 'Anrejistre',
-    saveAll: 'Anrejistre tout',
     saving: 'Ap anrejistre…',
-    statusReviewed: 'Revize',
+    statusSaved: 'Anrejistre',
+    statusSavedDraft: 'Bouyon machin anrejistre — pa revize',
     statusUnsaved: 'Pa anrejistre',
     reviewSourceHeader: 'Sous',
     noSlidesToReview: 'Chwazi yon eleman nan sèvis la, oswa chaje eleman k ap pase a, pou revize diapozitiv li yo.',
     editorOnlyReview: 'Ouvri paj sa a ak #editor pou modifye ak anrejistre tradiksyon.',
     reviewSlidesLink: 'Revize Tradiksyon Diapozitiv',
-    unreviewedBadge: 'pa revize',
     conversationHeader: 'Konvèsasyon ak ajan an',
     noConversation: 'Poko gen konvèsasyon — klike Retradui pou kòmanse youn.',
     followUpPlaceholder: 'Poze yon kesyon oswa bay yon kòmantè…',

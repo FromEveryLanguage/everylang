@@ -19,8 +19,17 @@
  */
 import * as Y from 'yjs';
 
-import { slideTranslationKey, type SlideTranslationEntry } from './src/slideTranslation.ts';
+import {
+  slideTranslationKey,
+  type SlideTranslationEntry,
+  type SlideTranslationLookup,
+} from './src/slideTranslation.ts';
 import type { PerSlideTranslation } from './src/slideItemTranslation.ts';
+import {
+  readTranslateAheadReport,
+  TRANSLATE_AHEAD_STATUS_KEY,
+  type TranslateAheadReport,
+} from './src/translationProgress.ts';
 
 // --- The wire shape (FeedSnapshot.to_json() in slide_feed.py) ------------------------
 
@@ -30,7 +39,6 @@ export interface FeedItem {
   slides: string[];
   itemKind: string;
   slidesHash: string;
-  existingTranslation: string | null;
 }
 
 export interface FeedSnapshot {
@@ -41,6 +49,8 @@ export interface FeedSnapshot {
   activeItemId: string | null;
   activeSlideIndex: number | null;
   seq: number;
+  /** Why the sender couldn't read its source (e.g. Proclaim refusing connections), or null. */
+  sourceError: string | null;
 }
 
 const isString = (v: unknown): v is string => typeof v === 'string';
@@ -73,7 +83,6 @@ export function parseSnapshot(raw: unknown): FeedSnapshot | null {
       slides: it.slides,
       itemKind: it.itemKind,
       slidesHash: it.slidesHash,
-      existingTranslation: isString(it.existingTranslation) ? it.existingTranslation : null,
     };
   }
   const session = r.session as Record<string, unknown> | null | undefined;
@@ -90,6 +99,7 @@ export function parseSnapshot(raw: unknown): FeedSnapshot | null {
     activeItemId: isString(r.activeItemId) ? r.activeItemId : null,
     activeSlideIndex: typeof r.activeSlideIndex === 'number' ? r.activeSlideIndex : null,
     seq: typeof r.seq === 'number' ? r.seq : 0,
+    sourceError: isString(r.sourceError) && r.sourceError ? r.sourceError : null,
   };
 }
 
@@ -203,8 +213,13 @@ export type TranslateItemFn = (params: {
   slides: string[];
   itemTitle: string;
   itemId: string;
-  existingTranslation: string | null;
   docId: string;
+  /**
+   * What the day's doc already holds. A slide found here is done: translate-ahead only fills
+   * gaps, so sending it to the model again would pay for a result `fillMissingTranslations`
+   * discards (#186). Re-translating is for an explicit request, not this path.
+   */
+  docLookup: SlideTranslationLookup;
 }) => Promise<Record<string, PerSlideTranslation[]> | null>;
 
 /**
@@ -214,7 +229,7 @@ export type TranslateItemFn = (params: {
  * finished syncing, by the only process that writes it — not by a client against a replica
  * of unknown freshness. Items are taken active-first, then upcoming, then past; one at a
  * time; and each content version once (keyed by `slidesHash`), so a failure doesn't spin and
- * an edit to the slides earns a fresh attempt. Reviewed entries are never overwritten.
+ * an edit to the slides earns a fresh attempt. Existing entries are never overwritten.
  */
 export class TranslateAhead {
   private attempted = new Map<string, string>();
@@ -225,6 +240,7 @@ export class TranslateAhead {
   private languages: readonly string[];
   private translate: TranslateItemFn;
   private onError: (err: unknown) => void;
+  private archive: DraftArchive | undefined;
 
   constructor(
     doc: Y.Doc,
@@ -232,7 +248,9 @@ export class TranslateAhead {
     languages: readonly string[],
     translate: TranslateItemFn,
     onError: (err: unknown) => void = () => {},
+    archive?: DraftArchive,
   ) {
+    this.archive = archive;
     this.doc = doc;
     this.docId = docId;
     this.languages = languages;
@@ -253,19 +271,42 @@ export class TranslateAhead {
   }
 
   private async drain(): Promise<void> {
+    const map = this.doc.getMap<SlideTranslationEntry>('slideTranslations');
     for (let item = this.nextPending(); item; item = this.nextPending()) {
       this.attempted.set(item.itemId, item.slidesHash);
+      let ok = false;
       try {
         const translations = await this.translate({
           slides: item.slides,
           itemTitle: item.title,
           itemId: item.itemId,
-          existingTranslation: item.existingTranslation,
           docId: this.docId,
+          docLookup: (language, slideText) =>
+            map.get(slideTranslationKey(language, slideText)),
         });
-        if (translations) storeTranslations(this.doc, item.slides, translations);
+        if (!translations) continue;
+        ok = true;
+        fillMissingTranslations(this.doc, item.slides, translations);
+        // Songs come back week after week: keeping their translations makes the next singing
+        // reuse this text rather than pay for a new draft that may read differently. Sermon
+        // slides and announcements don't recur, and would bury the songs in the review screen.
+        // What is kept is what the doc now shows for the song, however it got there, so a
+        // line first drafted under another item, or a doc filled before a restart, is kept too.
+        if (this.archive && item.itemKind === 'SongLyrics') {
+          await this.archive.keepDrafts(
+            this.languages.flatMap((language) =>
+              item.slides.flatMap((sourceText) => {
+                const entry = map.get(slideTranslationKey(language, sourceText));
+                return entry ? [{ language, sourceText, entry }] : [];
+              }),
+            ),
+          );
+        }
       } catch (err) {
+        ok = false;
         this.onError(err);
+      } finally {
+        recordRun(this.doc, this.languages, item.itemId, item.slidesHash, ok);
       }
     }
   }
@@ -288,14 +329,66 @@ export class TranslateAhead {
   }
 }
 
+/**
+ * File one run in `status.translateAhead` for /status: a failure writes nothing else to the
+ * doc, and a repeat replaces the item's conversation, so neither would show otherwise. The
+ * counts are read back from the doc rather than kept here, so a restart or a second server
+ * adds to them instead of starting over; an edit to the slides starts them over.
+ */
+export function recordRun(
+  doc: Y.Doc,
+  languages: readonly string[],
+  itemId: string,
+  slidesHash: string,
+  ok: boolean,
+  now: number = Date.now(),
+): void {
+  const status = doc.getMap<unknown>('status');
+  const prior = readTranslateAheadReport(status.get(TRANSLATE_AHEAD_STATUS_KEY));
+  const before = prior?.items[itemId]?.slidesHash === slidesHash ? prior.items[itemId] : undefined;
+  const report: TranslateAheadReport = {
+    languages: [...languages],
+    items: {
+      ...prior?.items,
+      [itemId]: {
+        slidesHash,
+        runs: (before?.runs ?? 0) + 1,
+        failures: (before?.failures ?? 0) + (ok ? 0 : 1),
+        ok,
+        at: now,
+      },
+    },
+  };
+  status.set(TRANSLATE_AHEAD_STATUS_KEY, report);
+}
+
 /** Item ids in the order worth translating them: active, then upcoming, then past. */
 export function scanOrder(snap: FeedSnapshot): string[] {
   const i = snap.activeItemId ? snap.order.indexOf(snap.activeItemId) : -1;
   return i < 0 ? [...snap.order] : [...snap.order.slice(i), ...snap.order.slice(0, i)];
 }
 
-/** Write per-slide results into `slideTranslations`, leaving reviewed entries alone. */
-export function storeTranslations(
+/** One of a song's entries in the day's doc, for passing on to the library. */
+export interface StoredDraft {
+  language: string;
+  sourceText: string;
+  entry: SlideTranslationEntry;
+}
+
+/**
+ * Where translate-ahead keeps drafts beyond the day's doc (the slide library, in the server).
+ * It must not replace what it already holds: that may be a reviewer's save.
+ */
+export interface DraftArchive {
+  keepDrafts(drafts: StoredDraft[]): Promise<unknown>;
+}
+
+/**
+ * Write per-slide results into `slideTranslations`, filling gaps only. Keys are
+ * content-addressed, so an existing entry already translates this exact text — and it may
+ * be a reviewer's save or an agent follow-up's revision, which a fresh draft must not undo.
+ */
+export function fillMissingTranslations(
   doc: Y.Doc,
   slides: string[],
   translations: Record<string, PerSlideTranslation[]>,
@@ -307,11 +400,11 @@ export function storeTranslations(
         const entry = perSlide[i];
         if (!slide.trim() || !entry) return;
         const key = slideTranslationKey(language, slide);
-        if (map.get(key)?.status === 'reviewed') return;
+        if (map.has(key)) return;
         map.set(key, {
           text: entry.text ?? '',
-          status: entry.status ?? 'auto',
           provenance: entry.provenance ?? 'llm',
+          ...(entry.note && { note: entry.note }),
         });
       });
     }

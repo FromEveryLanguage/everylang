@@ -68,7 +68,10 @@ docker compose up -d
 ./deploy-docker-compose.sh
 ```
 
-It builds and starts with `compose.prod.yaml` (which sets the public y-sweet URL). The
+It builds and starts with `compose.prod.yaml` (which sets the public y-sweet URL). The host
+ports, that URL, and the compose project name are set from `.env` (`APP_PORT`,
+`Y_SWEET_PORT`, `Y_SWEET_URL_PREFIX`, `COMPOSE_PROJECT_NAME`; see `template-.env`), which is
+how a second deployment shares the host behind the same reverse proxy. The
 `git pull` command in the script is commented out, so update the checkout on the server
 before running it if you want to deploy the latest branch.
 
