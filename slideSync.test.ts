@@ -13,6 +13,7 @@ import {
   publishSnapshot,
   scanOrder,
   fillMissingTranslations,
+  replaceDraftTranslations,
   recordRun,
   type FeedItem,
   type FeedSnapshot,
@@ -163,6 +164,21 @@ describe('fillMissingTranslations', () => {
     doc.getMap('slideTranslations').set(key, existing);
     fillMissingTranslations(doc, ['Hello'], { French: [{ text: 'Bonjour', provenance: 'llm' }] });
     expect(doc.getMap('slideTranslations').get(key)).toEqual(existing);
+  });
+});
+
+describe('replaceDraftTranslations', () => {
+  it("replaces an earlier draft but keeps a reviewer's save", () => {
+    const doc = new Y.Doc();
+    const map = doc.getMap('slideTranslations');
+    const saved = { text: 'Salut', provenance: 'human' };
+    map.set(slideTranslationKey('French', 'Hello'), saved);
+    map.set(slideTranslationKey('French', 'Bye'), { text: 'Ciao', provenance: 'llm', note: 'Italian?' });
+    replaceDraftTranslations(doc, ['Hello', 'Bye'], {
+      French: [{ text: 'Bonjour', provenance: 'llm' }, { text: 'Au revoir', provenance: 'llm' }],
+    });
+    expect(map.get(slideTranslationKey('French', 'Hello'))).toEqual(saved);
+    expect(map.get(slideTranslationKey('French', 'Bye'))).toEqual({ text: 'Au revoir', provenance: 'llm' });
   });
 });
 
