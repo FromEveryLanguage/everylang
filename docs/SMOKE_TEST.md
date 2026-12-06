@@ -58,6 +58,10 @@ an incident happens that this list would not have caught, add a line.
 - [ ] Advance a slide in Proclaim; current-slide view updates on both devices within ~2 s.
 - [ ] Slide translations show for the on-air item (server log: `[slides] translated ahead: …`);
       review screen loads its conversation.
+- [ ] `/status` → "Slide translation": every item with text is counted as translated, and
+      nothing is listed beneath the summary. A listed item says what is wrong: its last run
+      failed (see the server log / PostHog), it is partly or not translated, or it was
+      translated more than once (paid twice for the same slides).
 - [ ] Restart the service mid-show: slides keep showing, and the server log shows **no**
       new `translated ahead` lines for items already translated.
 - [ ] `/status` shows the Proclaim service's SHA/branch, and no "update pending" flag
