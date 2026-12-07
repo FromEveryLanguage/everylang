@@ -10,8 +10,10 @@ Short, surfaced-not-comprehensive documentation. Coding agents can grep; humans 
 
 ## Operations
 
-- [SMOKE_TEST.md](SMOKE_TEST.md) — the pre-service manual smoke-test checklist, and how PRs
-  declare which sections they touch.
+- [SMOKE_TEST.md](SMOKE_TEST.md) — the ~10-minute check before every service, and what to
+  read from the logs after it.
+- [REGRESSION_DRILLS.md](REGRESSION_DRILLS.md) — manual drills for failures that must be
+  provoked and features that need real devices, and how PRs name the drills they touch.
 - [CURRENT_SESSION.md](CURRENT_SESSION.md) — which doc everything reads and writes, and who
   decides: the server-owned pin/proposal/date precedence, the operator control on `/status`,
   and why `SESSION_TIMEZONE` has to be the church's zone. **Read before changing anything

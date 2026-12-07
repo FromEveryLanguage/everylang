@@ -70,7 +70,7 @@ export class TranscriptSegmentLog {
    *
    * Deliberately holds **no state between calls**: both inputs to that decision — when
    * the language last produced speech, and whether it was mid-sentence — are read back
-   * out of the doc. A restarted server (see SMOKE_TEST.md §4) therefore picks up exactly
+   * out of the doc. A restarted server (see REGRESSION_DRILLS.md, "Server-restart recovery") therefore picks up exactly
    * where it left off; with either fact cached in memory, the first delta after a
    * restart would silently glue onto the pre-restart utterance, hiding both the boundary
    * and the very gap the restart caused.

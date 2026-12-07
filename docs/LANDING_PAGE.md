@@ -415,6 +415,10 @@ translation)** — the entry path into the listen pane changes — and would wan
 section covering the landing page itself: each configured language card reaches a working
 destination, and no card offers a pane its language cannot serve.
 
+(Done: the smoke test's live-audio check now starts from a language card, and the card
+checks became the "Language cards (#133)" drill in
+[REGRESSION_DRILLS.md](REGRESSION_DRILLS.md).)
+
 ---
 
 ## 9. What was decided
