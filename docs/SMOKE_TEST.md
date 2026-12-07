@@ -1,194 +1,51 @@
 # Pre-service smoke test
 
-A ~10-minute manual checklist covering the critical Sunday path. Two purposes:
+A ~10-minute check, run before every service and after every deploy, that the Sunday path
+works **today**: the right build, the right doc, and each thing a congregant touches. It
+provokes no failures and tests no edge cases. Those are in
+[REGRESSION_DRILLS.md](REGRESSION_DRILLS.md), run when a change touches them, and that is
+also where PRs declare what they touch.
 
-1. **Before a service** (or after deploying): run the whole thing.
-2. **Merge-queue batching**: merge everything CI-green, then run this checklist **once over
-   the batch** instead of once per PR. Each PR should say in its description which sections
-   below it touches ("Blast radius: §3, §5"); if a PR touches none, it can merge on green CI
-   alone.
+Keep it short. A line belongs here only if a wrong answer would ruin *this* service and
+you can't learn it any other way before it starts. A failure mode that needs provoking
+(restart this, kill that) is a drill. A check that can be read from the logs afterwards
+goes under [After the service](#after-the-service).
 
-Until the replay harness lands, this checklist is the integration test. Keep it current: if
-an incident happens that this list would not have caught, add a line.
+## Before the service
 
-## Setup
+- [ ] Deployed build is the intended SHA (`docker compose logs` banner / deploy script output),
+      and the boot log shows the intended `SESSION_TIMEZONE`.
+- [ ] Open the editor URL (`/...#editor`) on one device and the landing page `/` on a second
+      (ideally a phone on cellular, not the LAN). Also open the app from an *already-installed*
+      iOS home-screen icon: it loads, not a blank page (#161).
+- [ ] `/status` "Current session" names today's doc, and "Who is writing where" is all green:
+      the Proclaim service and the editor browsers on the same doc. An amber row is a
+      component writing somewhere else; fix that first. If write keys are on, the server log
+      shows `key=<label> → ok` from each of those devices, not `key=none`.
+- [ ] **Notes:** type in the block editor: the text shows on the second device within ~1 s.
+      Translate it: the translation appears there too.
+- [ ] **Slides:** with a show on air, advance a slide in Proclaim: the current-slide view
+      updates on both devices within ~2 s. `/status` "Slide translation" lists nothing under
+      its summary, and the Proclaim service row shows no "update pending" flag (restarting
+      the service is what applies an update).
+- [ ] **Live audio:** start broadcasting (the mic level meter moves). On the phone, tap a
+      language card: transcript appears, and translated audio plays after tapping play.
+      `/status` "Sound board input" shows a reading, green while you talk.
+- [ ] **TTS:** tap a translated notes line: audio plays.
 
-- [ ] Deployed build is the intended SHA (`docker compose logs` banner / deploy script output).
-- [ ] Open the editor URL (`/...#editor`) on one device, a viewer URL on a second device
-      (ideally a phone on cellular, not the LAN).
-- [ ] Open the app from an *already-installed* iOS home-screen icon; it loads, not a blank
-      page (the service worker once turned one failed fetch into a permanent blank, #161).
+## After the service
 
-## 0. Landing page (#133)
+From the server logs, so it reflects the real service rather than a staged one:
 
-- [ ] `/` on a phone shows one card per `SITE_LANGUAGES` entry, each named in its own
-      language, and the deployment's `SITE_NAME`. No layout diagrams, no staff links outside
-      the "Team" footer.
-- [ ] Tap each card: every pane on the destination has content to show (or is legitimately
-      waiting for the speaker). None is a permanently empty notes panel. The Kreyòl card
-      says, in Kreyòl, that its audio is French, and lands on Kreyòl slides + French audio.
-- [ ] "Another language" → search "port" → Português lands on `listen-pt` alone.
-- [ ] With notes typed in the editor, a "Sermon notes" row appears on the landing page
-      (live, no reload); in a session with no notes it is absent.
-- [ ] A server started with a bogus `SITE_LANGUAGES` code refuses to boot, naming the code.
+```sh
+scripts/live-audio-log-report.sh --since <service start, UTC>
+```
 
-## 1. Collaboration & editor
+- [ ] No Gemini refusals.
+- [ ] "Translated-audio gaps over 2s": none right after a goAway/error swap.
+- [ ] If silence gating is on: suspensions happened only in minutes the level strip shows
+      as muted, never mid-talk.
+- [ ] The translator bots stopped within ~2 minutes of the broadcaster leaving
+      (`[SessionManager] Supervisor stopping …`): no orphaned Gemini sessions.
 
-- [ ] Type in the block editor; text appears on the second device within ~1 s.
-- [ ] Enter/Backspace/Tab block operations behave; no duplicate or orphaned blocks.
-- [ ] Viewer device has no edit affordances (read-only token).
-
-## 2. Block translation
-
-- [ ] Trigger translation for at least one language; translated text appears on the viewer.
-- [ ] Edit one line, retranslate: only the changed line churns (cache hit on the rest).
-
-## 3. Proclaim sync
-
-- [ ] Proclaim service running (LaunchAgent), and its log says `Slides are going to doc-…`
-      and `This machine is the slide source being followed` once a show goes on air — see
-      [CURRENT_SESSION.md](CURRENT_SESSION.md). A `Could not send snapshot (HTTP 401 …)` line
-      means the write key; anything else repeating means the server is unreachable.
-- [ ] Quit Proclaim with the service running: within ~10 s its log warns `Connection refused
-      at …`, and its row under "Who is writing where" on `/status` shows that line in red.
-      Relaunch Proclaim: the log says `Proclaim is reachable again` and the red line goes.
-      (A red line with Proclaim visibly open is the "running but not listening" case —
-      check Proclaim's remote/local API setting, or restart Proclaim.)
-- [ ] Server log shows `[write-auth] … /api/proclaim/snapshot key=<the Mac's label> → ok`.
-- [ ] Advance a slide in Proclaim; current-slide view updates on both devices within ~2 s.
-- [ ] Slide translations show for the on-air item (server log: `[slides] translated ahead: …`);
-      review screen loads its conversation.
-- [ ] `/status` → "Slide translation": every item with text is counted as translated, and
-      nothing is listed beneath the summary. A listed item says what is wrong: its last run
-      failed (see the server log / PostHog), it is partly or not translated, or it was
-      translated more than once (paid twice for the same slides).
-- [ ] Restart the service mid-show: slides keep showing, and the server log shows **no**
-      new `translated ahead` lines for items already translated.
-- [ ] `/status` shows the Proclaim service's SHA/branch, and no "update pending" flag
-      (if it flags one, restart the service — restarting is what applies an update).
-
-## 3b. Current session (#111)
-
-- [ ] `/status` "Current session" names the doc this browser is on, and says where it came
-      from (pinned / proposed / today's date). It is collapsed to that one line unless
-      something needs attention (a pin, a failed pin change, a writer elsewhere or reporting
-      a problem); click it to see the writers and the pin control.
-- [ ] "Who is writing where" lists the Proclaim service and the editor browsers, all green
-      (same doc). Any amber row is a component writing somewhere else — fix that first.
-- [ ] Pin a scratch doc from `/status`, reload a viewer: it lands on the pinned doc. Clear
-      the pin, reload: it goes back. The Proclaim service's slides follow on its next
-      snapshot (within ~10 s) without going off air — watch its log say so. **Still: rehearse this before the service.**
-- [ ] `?doc=doc-scratch` still overrides everything, pin included.
-- [ ] With the macOS audio feeder publishing, pin another doc: within ~a minute its log shows
-      `session moved: … -> …` and audio reappears in the pinned room. (Its own doc-id field,
-      when set, outranks the pin — the `?doc=` equivalent.)
-- [ ] Server boot log shows the intended `SESSION_TIMEZONE` — a wrong zone is a wrong doc
-      for everyone, and an evening service is when it shows up.
-
-## 4. Live audio translation
-
-- [ ] Start broadcasting (mic level meter moves).
-- [ ] On the viewer device, tap a language card on the landing page (that is the attendee's
-      way in), **after** broadcast started:
-      transcript deltas appear, translated audio plays after tapping play.
-- [ ] **The #69 race / waiting room**: start the Listen client *first*, then start
-      broadcasting. Before the broadcast the supervisor runs no bridges (the listener just
-      waits); within ~10 s of the organizer joining, the translator appears and the
-      transcript flows. The listener's amber "Restarting translation…" state may flash
-      briefly — it must go green without a reload.
-- [ ] **Pause indicator**: stop speaking for ~15 s, then resume. A dashed "Pause · Ns" rule
-      appears between the two utterances, with a plausible duration. Normal gaps between
-      sentences must *not* produce one. (A bridge outage also shows up here — that's intended,
-      but it means a divider isn't proof the speaker was silent.)
-- [ ] Stop and restart the broadcaster mid-session; transcript resumes without a reload.
-- [ ] **Server-restart recovery**: with a listener connected and the speaker talking,
-      restart the Node server. Within ~15 s the supervisor rebuilds the bridges from room
-      presence and the transcript resumes — no reload, no re-tap on any client. The resumed
-      speech must start a *new* utterance with a pause divider covering the outage, not get
-      glued onto the sentence that was in flight when the server went down.
-- [ ] **The LiveKit full reconnect** (the 2026-07-12 outage — see
-      [live-audio-journal.md](live-audio-journal.md)). With a bridge running and the
-      speaker talking, force the reconnect that once deafened every translator for six
-      minutes:
-
-      curl -X POST localhost:8000/api/livekit/translate/simulate \
-        -H 'content-type: application/json' \
-        -H "x-write-key: $WRITE_KEY" \
-        -d '{"sessionId":"doc-YYYY-MM-DD","scenario":"fullReconnect"}'
-
-      Translated audio and transcript must resume within a few seconds. In the server log:
-      `LiveKit reconnected`, then `organizer_audio_reconciled` with `trigger: "reconnected"`.
-      A silent bridge that still reports `active` is the exact failure this is checking for —
-      it looks healthy from every other signal.
-
-      Do this rather than waiting: a full reconnect is the SDK's escalation when a resume
-      fails, so it can't be provoked by running longer. `scenario` also accepts
-      `signalReconnect`, `nodeFailure`, `migration`, `serverLeave`.
-
-- [ ] With **no listener yet**, the source transcript still flows — the primary translator
-      runs whenever the broadcaster is present, whatever the cost path is set to.
-
-Non-English speaker (only when the service isn't in English):
-
-- [ ] In the broadcast pane, set **Spoken language** before going live. The transcript pane
-      beside it fills with *what the speaker actually said*, in that language — the fastest
-      way to catch a wrong declaration, since a mislabelled transcript still scrolls happily.
-- [ ] In a listen pane, the picker's first entry reads **Original / <that language>**, and
-      **English appears in the language list as an ordinary target**. Choosing English gets a
-      `translator-en` bot and English audio; choosing the spoken language gets the speaker's
-      own voice and no bot (the broadcast dashboard shows no `translator-<spoken>` bridge).
-- [ ] Within a minute or two of going live, `/status` **Sound board input** shows a reading,
-      and while you talk its strip cell is green. Mute the channel on the board for a full
-      minute: that minute reads as muted. While talking, the bands should sit well above the
-      dashed pause bar with their bottoms (the gaps between words) reaching under it; if they
-      don't, recalibrate ([LIVE_AUDIO_CALIBRATION.md](LIVE_AUDIO_CALIBRATION.md)).
-
-Cost path (only when `LIVE_AUDIO_SILENCE_THRESHOLD_DBFS` names a level — off by default; the
-startup log line reports which):
-
-- [ ] **Silence suspend/resume**: mute the channel on the board for >30 s (server logs
-      "Suspending Gemini after…"); unmute and speak — the first words resume translation
-      ("resuming Gemini after…") without the listener resubscribing.
-- [ ] An **open but quiet** channel does *not* suspend: stay quiet >30 s with the channel up
-      and confirm no "Suspending Gemini" line. (At the template's level only a muted channel
-      suspends; if this one fails, the bar is inside room tone.)
-- [ ] With the threshold **unset**, nothing suspends: mute for >30 s and confirm no
-      "Suspending Gemini" line appears.
-
-## 5. TTS (text-to-speech on translated notes)
-
-- [ ] Tap a translated line: audio plays. Tap again: cancels.
-- [ ] Auto-speak advances line to line.
-
-## 6. Write keys
-
-Skip entirely when `WRITE_KEYS` is unset (the server logs `write authorization is off`).
-
-- [ ] Server startup logs show the expected mode and key labels:
-      `[write-auth] mode=observe keys=[proclaim, booth, …]`.
-- [ ] Provision the editor device once with `#editor&key=THEKEY`: the key disappears from
-      the address bar, and `#editor` survives.
-- [ ] Reload that device with a plain `#editor` URL (no key): still an editor.
-- [ ] `/status` reports "Key installed" and the last four characters of the right key.
-- [ ] On a device with no key (or a wrong one), an `#editor` URL prompts for a key, and
-      pasting a valid one grants edit access without a reload. Cancelling continues
-      read-only — and does *not* prompt again on the next reconnect.
-- [ ] Server logs show `key=<label> → ok` for `/api/ys-auth` from each real device —
-      the editor browsers, the Proclaim Mac (`Write key: configured` in its own log), and
-      the feeder. Anything logged as `key=none` is a device that `enforce` would lock out.
-- [ ] A viewer URL (no `#editor`, no key) still connects, and TTS still plays — viewers must
-      never need a key.
-
-**In `enforce` mode only** (skip while in `observe`):
-
-- [ ] An editor URL on an unprovisioned device shows the read-only banner and no edit
-      controls, rather than a blank or broken page.
-- [ ] Broadcast from an unprovisioned device fails with a visible error, not silence.
-
-## 7. Teardown sanity
-
-- [ ] Close all listener tabs; confirm the supervisor winds the translator bots down within
-      ~2 minutes (60 s demand grace + a reconcile tick; watch for `[SessionManager] Supervisor
-      stopping …` in server logs) — no orphaned Gemini sessions burning quota. (With the cost
-      path enabled, closing listeners is not enough: the default translator stays up for the
-      transcript until the broadcaster also leaves.)
+If something went wrong that neither list would have caught, add a drill for it.
