@@ -6,6 +6,31 @@ why the code looks the way it does. Reference docs (how to calibrate, what to ob
 entry when a service teaches us something; keep it dated and concrete, and point at the
 reference doc rather than repeating it.
 
+## 2026-12-06 — first service with pause swaps and silence gating
+
+The first Sunday with the pause-aligned swap and drain (`1ab5b22`) and silence gating
+(`LIVE_AUDIO_SILENCE_THRESHOLD_DBFS=-90`) both live, with fr and es bridges, read with
+`scripts/live-audio-log-report.sh`.
+
+- **Swaps stopped costing audio.** 12 goAway swaps (6 per language), every one landed on a
+  pause (median wait 1.6s, longest 10s, inside the 40s budget). None was followed by a gap
+  in translated audio; the Oct–Nov baseline was a 2.2–4.5s gap after 47 of 48. Ten drains
+  ended on the replacement's first audio after 3–4.4s, recovering 12–17 chunks each from the
+  old session, which is the speech that used to be lost. The two timeouts were the same swap
+  in both languages, as the speaker stopped: the new session had only silence to offer.
+- **Gating suspended only on digital zero, and resumed cleanly.** -90 sits below the quietest
+  live level, so it suspended only while the board channel was closed (-100), never mid-talk.
+  The bridges were suspended 39% (fr) and 34% (es) of their lifetime. On resume the
+  replacement socket was up in ~140ms and the input buffered meanwhile was flushed (13
+  flushed, 0 dropped), so the first words weren't cut. Translated audio returned ~2s after
+  voice, which is Gemini's response time, not the swap.
+- **The report had been miscounting.** A resume is logged as a swap, so every gap that ended
+  a suspension (minutes long, the quiet stretch itself) read as "right after a swap", and the
+  zero-ms resume waits dragged the pause-wait median to 0. The report now matches gaps to
+  swaps per bridge, files resume gaps separately, and has a section for suspended time.
+- **Bridges did not outlive the organizer.** It left at 16:56:41 UTC; the supervisor stopped
+  both bridges 58s later, on the stop grace.
+
 ## 2026-11-30 — level bars set from measurements
 
 The voice bar, pause bar and reconnect dead-air floor had been set by guess, and every guess

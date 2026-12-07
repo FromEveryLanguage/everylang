@@ -57,8 +57,8 @@ echo "goAways (real):      $(( $(count 'Gemini goAway received') - simulated ))"
 echo "goAways (simulated): $simulated"
 echo "swaps by moment (pause is the goal; mostly deadline = pause bar too strict for this feed):"
 grep -oE 'Gemini swapped in \(trigger=[a-z]+, at=[a-z_]+' "$log" | sed -E 's/.*trigger=/  trigger=/' | sort | uniq -c || true
-echo "wait for a pause, ms (min / median / max):"
-grep -oE 'waited=[0-9]+ms' "$log" | grep -oE '[0-9]+' | sort -n |
+echo "wait for a pause, ms (min / median / max; resume swaps don't wait, so they're left out):"
+grep -E 'Gemini swapped in' "$log" | grep -v 'trigger=resume' | grep -oE 'waited=[0-9]+ms' | grep -oE '[0-9]+' | sort -n |
   awk '{a[NR]=$1} END {if (NR) printf "  %d / %d / %d  (n=%d)\n", a[1], a[int((NR+1)/2)], a[NR], NR; else print "  (none)"}'
 echo "drains by how they ended (replacement_audio is the normal one):"
 grep -oE 'Drain ended \([a-z_]+\)' "$log" | sort | uniq -c || true
@@ -68,19 +68,48 @@ echo
 
 section "Translated-audio gaps over 2s (the listener-facing number)"
 echo "total: $(count 'Audio resumed after')"
-# A gap within 10s after a swap is the swap's cost; others are just pauses in speech.
+# A gap ending within 10s after the same bridge swapped is the swap's cost, except when
+# the swap was a resume from a silence suspension: that gap is the quiet stretch itself.
+# Matched per bridge, since every language swaps at about the same moment.
 awk '
   function secs(ts) { split(substr(ts, 12, 12), t, ":"); return t[1]*3600 + t[2]*60 + t[3] }
-  /swapped in/ { last_swap = secs($1) }  # new and pre-2026-11 wording
+  function bridge() { return match($0, /\[TranslationBridge:[^]]+\]/) ? substr($0, RSTART, RLENGTH) : "" }
+  /swapped in/ {  # new and pre-2026-11 wording; the older one names no trigger
+    b = bridge(); last_swap[b] = secs($1); resumed[b] = ($0 ~ /trigger=resume/)
+  }
   /Audio resumed after/ {
+    b = bridge()
     match($0, /after [0-9]+ms/); ms = substr($0, RSTART + 6, RLENGTH - 8)
-    if (last_swap && secs($1) - last_swap < 10) { n_swap++; swap_list = swap_list " " ms }
+    if ((b in last_swap) && secs($1) - last_swap[b] < 10) {
+      if (resumed[b]) n_resume++
+      else { n_swap++; swap_list = swap_list " " ms }
+    }
     else { n_other++ }
   }
   END {
-    printf "  right after a swap: %d  (ms:%s)\n", n_swap, swap_list
+    printf "  right after a goAway/error swap: %d  (ms:%s)\n", n_swap, swap_list
     printf "  elsewhere (pauses in speech, outages): %d\n", n_other
+    printf "  ending a silence suspension (the quiet stretch, not a loss): %d\n", n_resume
   }' "$log"
+
+section "Silence gating (LIVE_AUDIO_SILENCE_THRESHOLD_DBFS; nothing here = off or never quiet)"
+# Suspended time per bridge: from "Suspending" to the next resume, or to the bridge stopping.
+awk '
+  function secs(ts) { split(substr(ts, 12, 12), t, ":"); return t[1]*3600 + t[2]*60 + t[3] }
+  function bridge() { return match($0, /\[TranslationBridge:[^]]+\]/) ? substr($0, RSTART + 19, RLENGTH - 20) : "" }
+  function close_at(b, s) { if (b in since) { off[b] += s - since[b]; delete since[b] } }
+  /Joined room as translator-/ { b = bridge(); if (!(b in up)) up[b] = secs($1) }
+  /Suspending Gemini after/ { b = bridge(); n[b]++; since[b] = secs($1) }
+  /resuming Gemini after/ { b = bridge(); r[b]++; close_at(b, secs($1)) }
+  /Stopping bridge/ { b = bridge(); close_at(b, secs($1)); if (b in up) { life[b] += secs($1) - up[b]; delete up[b] } }
+  END {
+    for (b in n) {
+      line = sprintf("  %s: %d suspensions, %d resumes, %.0f min suspended", b, n[b], r[b], off[b] / 60)
+      if (life[b]) line = line sprintf(" of %.0f min up (%.0f%%)", life[b] / 60, 100 * off[b] / life[b])
+      if (b in since) line = line " (still suspended at the end of the log)"
+      print line
+    }
+  }' "$log" | sort
 
 section "Input catch-up after reconnects"
 echo "flushed buffered input: $(count 'Flushing [0-9]+ buffered')   dropped input (genuine loss): $(count 'Dropped [0-9]+ input audio')"
