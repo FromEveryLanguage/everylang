@@ -173,3 +173,60 @@ Restart=always
 WantedBy=multi-user.target
 ```
 
+## Architecture
+
+The integration is split at the `FeedSnapshot` ([slide_feed.py](../slide_feed.py)), per
+[ADR-001](adr-001-server-owned-slide-sync.md):
+
+1. A **Python service** ([proclaim_service.py](../proclaim_service.py)) on the Proclaim Mac polls
+   Proclaim's local API and SQLite DB (interval set by `PROCLAIM_POLL_INTERVAL` on air and
+   `PROCLAIM_POLL_INTERVAL_OFF_AIR` off it), parses each item's slides, and POSTs the *whole*
+   state to `POST /api/proclaim/snapshot` ([snapshot_pusher.py](../snapshot_pusher.py)) on every
+   change and as a heartbeat. It has no Yjs connection and decides nothing about docs.
+2. The **server** ([slideSnapshotRoutes.ts](../slideSnapshotRoutes.ts), [slideSync.ts](../slideSync.ts))
+   resolves the doc (the snapshot carries the show's date as a proposal), picks which sender to
+   follow if there are two, publishes the slide maps through its own *synced* doc connection,
+   and translates upcoming items ahead into `slideTranslations`.
+
+Why the split: the service used to be a pycrdt Yjs client that also decided when to pay for
+a translation, by reading a replica that had not finished syncing — a rehearsal re-translated
+an item already in the doc, and two copies of the service would each have paid. A
+check-then-act decision belongs with the one process that writes the map and knows when its
+replica is current.
+
+## Data Flow
+
+```
+Proclaim API/DB → Python service ─POST snapshot→ Express server → Y-Sweet → React Components
+```
+
+The server writes:
+- `proclaimServiceOrder`, `proclaimPresentations`, `proclaimStatus` — in one transaction per
+  snapshot, diffed against what the doc already holds
+- `slideTranslations` — translate-ahead, never overwriting a `reviewed` entry
+- `status.proclaimService` — the sender's version report, for `/status`
+
+Only an **on-air** snapshot is applied; off-air ones are heartbeats. With two senders on air,
+the one that went on air **most recently** (by its own report, `onAirSince`) is followed — a
+second machine is assumed to be someone taking over or following along, not a mistake. The
+other is answered `active: false` and shown on `/status` as standby. To switch back, take
+the newer one off air. `SourceSelector` keeps no decision of its own; it is recomputed from
+the last post of each sender.
+
+## React Components
+
+- **CurrentSlideViewer** ([src/CurrentSlideViewer.tsx](../src/CurrentSlideViewer.tsx)): Pure component displaying current slide with optional context (previous/next slides)
+- **CurrentSlideViewerContainer** ([src/CurrentSlideViewer.tsx](../src/CurrentSlideViewer.tsx)): Yjs connector that reads presentation data and passes to pure component
+
+The viewer shows:
+- Header with presentation title and progress (slide X of Y)
+- Current slide (large text, blue border highlight)
+- Optional context slides (dimmed, smaller)
+- Smooth CSS transitions when slides change
+
+## Key Features
+
+- **Real-time updates**: No browser polling needed - updates instantly via Yjs
+- **Intelligent parsing**: Handles song sections, custom order sequences, Bible passages
+- **Skipped items**: Shows blank for image slideshows and certain slide types
+- **Error reporting**: PostHog exception capture via env vars injected at install time

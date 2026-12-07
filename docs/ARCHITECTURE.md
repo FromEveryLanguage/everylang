@@ -145,7 +145,7 @@ writer once each component announces its clientID (planned: via the status heart
 
 ## Testing seams
 
-- Pure component / Yjs-container split on the frontend (see CLAUDE.md).
+- Pure component / Yjs-container split on the frontend (see [TESTING.md](TESTING.md#component-testing-pattern)).
 - Python tests fake the Proclaim DB and the server (see `tests/helpers.py`), and inject
   scaled-down timing.
 - The Proclaim path is split at a serializable seam that is also the network boundary: a
@@ -163,3 +163,91 @@ writer once each component announces its clientID (planned: via the status heart
   it against Y-Sweet, and `replay_records_through_consumers` plays a recording through the
   real consumers offline — the network-free regression test, driven by a committed synthetic
   fixture (`tests/fixtures/synthetic_service.jsonl`).
+
+## Core Collaboration Flow
+
+The app uses **Yjs** for real-time collaborative state management:
+
+1. **Y-Sweet authentication** ([server.ts](../server.ts)): Backend issues read-only or full access tokens based on editor status, gated on a write key (an unauthorized editor request is downgraded to read-only, not refused)
+2. **Shared Y.Doc** per session: Each session has a shared Yjs document, identified by the doc
+   id the server names (see *The Current Session* above); `?doc=` overrides it
+3. **Key shared data structures** (the header comment in [sessionExport.ts](../sessionExport.ts) is
+   the canonical description — it has to read all of them):
+   - `sourceBlocks` (Y.Array of block Y.Maps): the notes being taken
+   - `notesTranslationCache` (Y.Map): `${language}:${content}` → translated string, so unchanged
+     text is never re-translated
+   - `proclaimPresentations` (Y.Map): itemId → `{title, itemId, slides: string[]}`
+   - `proclaimServiceOrder` (Y.Map): `order` → itemId[]
+   - `proclaimStatus` (Y.Map): current Proclaim status (itemId, slideIndex)
+   - `slideTranslations` (Y.Map): `slideTranslationKey(language, text)` → translation entry
+   - `liveTranscriptSegments-{code}` (Y.Array): live-speech utterances per language, written by
+     the server-side bridge (see [src/transcriptKeys.ts](../src/transcriptKeys.ts); older sessions
+     have a `liveTranscript-{code}` Y.Text instead)
+   - `liveAudioConfig` (Y.Map): `sourceLanguage` — which of those codes is the speaker's own
+     words rather than a translation ([src/liveAudioConfig.ts](../src/liveAudioConfig.ts))
+   - `liveAudioInputLevels` (Y.Array): once-a-minute sound-board level summaries from the
+     primary bridge, charted on `/status` ([src/liveAudioLevels.ts](../src/liveAudioLevels.ts))
+   - `slideConversations` (Y.Map), `status` (Y.Map): the slide Q&A panel, and per-service status
+     reporting (e.g. the Proclaim service's `proclaimService` entry)
+
+   Note the two language namespaces: notes/slides use display names (`French`), live-audio
+   transcripts use BCP-47 codes (`fr`).
+
+   **English is not privileged in the live-audio path.** The spoken language is a per-session
+   value: the broadcaster declares it in the broadcast pane, which writes it to
+   `liveAudioConfig` *and* onto their LiveKit token as the `speaks` attribute (the supervisor
+   decides from room presence and can't wait on a doc sync; the doc copy is what viewers and
+   exports read later). Everything that depends on the spoken language follows it — which code the
+   input transcript is filed under, what "Original" means in the listen picker, which language
+   the always-on bridge translates into (`primaryTargetLanguage`), and which transcript an
+   export marks as the source.
+
+## Key Files
+
+### Backend
+- [server.ts](../server.ts) - Express backend with Y-Sweet auth, translation API, and TTS endpoint
+- [sessionRegistry.ts](../sessionRegistry.ts) / [sessionRoutes.ts](../sessionRoutes.ts) - the
+  server-owned current session (#111): pin/proposal/date precedence, 4am expiry, writer sightings
+- [nlp.ts](../nlp.ts) - Gemini API integration for translation
+- Proclaim slides (ADR-001): the server side —
+  - [slideSnapshotRoutes.ts](../slideSnapshotRoutes.ts) - `POST /api/proclaim/snapshot`: write key, doc resolution, source selection, heartbeat
+  - [slideSync.ts](../slideSync.ts) - `publishSnapshot`, `SourceSelector`, `TranslateAhead` (all on a plain Y.Doc)
+- Proclaim service (Python, on the Proclaim Mac), a slide feed + a pusher:
+  - [proclaim_service.py](../proclaim_service.py) - thin entrypoint: env/config, telemetry, and wiring
+  - [slide_feed.py](../slide_feed.py) - the seam: `FeedSnapshot` (serializable), `SlideFeed` Protocol
+  - [proclaim_feed.py](../proclaim_feed.py) - `ProclaimClient` + `ProclaimFeed` (the source), emits a snapshot per poll
+  - [snapshot_pusher.py](../snapshot_pusher.py) - `HttpSnapshotPusher`: POSTs snapshots on change + heartbeat, retries forever
+  - [slide_replay.py](../slide_replay.py) - record/replay of the `FeedSnapshot` stream (issue #70, Proclaim slice): `RecordingSlideFeed` (`--record`), `ReplaySlideFeed` (`--replay`)
+  - [proclaim_lib.py](../proclaim_lib.py) - DB access + rich-text/XML slide parsing (unchanged, shared)
+
+### Frontend Core
+- [App.tsx](../src/App.tsx) - Main React app with routing and layout system
+- [translationUtils.ts](../src/translationUtils.ts) - Translation pipeline logic (chunking, caching, reconstruction)
+- [yjsUtils.ts](../src/yjsUtils.ts) - Yjs utility functions and React hooks
+- [getDocId.ts](../src/getDocId.ts) / [SessionGate.tsx](../src/SessionGate.tsx) / [sessionApi.ts](../src/sessionApi.ts) -
+  resolving the current session before anything mounts, and the `/status` pin controls
+
+### Components
+- [BlockEditor.tsx](../src/BlockEditor.tsx) - Block-based collaborative editor with Yjs backing
+- [blockTypes.ts](../src/blockTypes.ts) - Block data structures and utilities
+- [SourceTextTranslationManager.tsx](../src/SourceTextTranslationManager.tsx) - Source text editor with translation controls
+- [BilingualBlockViewer.tsx](../src/BilingualBlockViewer.tsx) - The reading view for translated notes: blocks
+  with translation (and optionally the original), plus the TTS controls and playhead/auto-play logic
+- [BilingualBlockViewerContainer.tsx](../src/BilingualBlockViewerContainer.tsx) - Yjs connector for BilingualBlockViewer
+- [CurrentSlideViewer.tsx](../src/CurrentSlideViewer.tsx) - Proclaim slide viewer with pure component and Yjs container
+- [SlideTranslationViewer.tsx](../src/SlideTranslationViewer.tsx) - Current slide's translation for a language
+- [SlideReview.tsx](../src/SlideReview.tsx) / [SlideReviewContainer.tsx](../src/SlideReviewContainer.tsx) - Pre-service
+  review and editing of slide translations
+- [StatusView.tsx](../src/StatusView.tsx) / [TranscriptHealth.tsx](../src/TranscriptHealth.tsx) - The `/status` dashboard
+- [useFitText.ts](../src/useFitText.ts) / [SlideText.tsx](../src/SlideText.tsx) - Binary-search text fitting for slide display
+
+### Live Audio (LiveKit + Gemini Live)
+Lazily imported in [App.tsx](../src/App.tsx) so the LiveKit SDK stays out of the main bundle.
+[docs/live-audio-journal.md](live-audio-journal.md) is the dated record of what services
+have taught us here; read it before changing the bridge, and add to it rather than writing
+incident history into comments.
+- [ListenViewer.tsx](../src/ListenViewer.tsx) - Listener pane: opt-in audio, translator-bot lifecycle, status light
+- [BroadcastControl.tsx](../src/BroadcastControl.tsx) - Speaker pane: mic publishing, level meter, listener dashboard
+- [LiveTranscript.tsx](../src/LiveTranscript.tsx) - Transcript for one language code, read from Yjs (no LiveKit dependency)
+- [transcriptKeys.ts](../src/transcriptKeys.ts) / [useTranscriptSegments.ts](../src/useTranscriptSegments.ts) - Doc keys and the read hook
+- [liveAudioConfig.ts](../src/liveAudioConfig.ts) / [useSourceLanguage.ts](../src/useSourceLanguage.ts) - The session's spoken language: doc contract and the read hook

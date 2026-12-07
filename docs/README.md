@@ -59,6 +59,11 @@ Short, surfaced-not-comprehensive documentation. Coding agents can grep; humans 
   [PROCLAIM_SERVICE_SETUP.md](PROCLAIM_SERVICE_SETUP.md) — Proclaim sync service.
 - [PROCLAIM_SLIDE_OCR.md](PROCLAIM_SLIDE_OCR.md) — getting exact slide text by OCRing the
   local API's rendered slide images (exploratory; not used yet).
+- [ENVIRONMENT.md](ENVIRONMENT.md) — environment variables grouped by the subsystem they turn on.
+- [TESTING.md](TESTING.md) — test layout, fakes and fixtures, the pure-component/container pattern.
+- [TRANSLATION_PIPELINE.md](TRANSLATION_PIPELINE.md) — how notes blocks get translated and cached.
+- [TTS.md](TTS.md) — text-to-speech: playback hook, playhead auto-play, race handling.
+- [BLOCK_EDITOR.md](BLOCK_EDITOR.md) — the collaborative block editor: block structure, shortcuts.
 - [DUMP_DOCS.md](DUMP_DOCS.md) — Yjs doc dumper: bulk end-state JSON extraction across every
   day's doc. Knows about fewer keys than the doc holds; `sessionExport.ts` is the reader that
   tracks it most closely.
