@@ -33,7 +33,7 @@ source of truth** for what should be running. Where that state stands now:
 | Bridge lifecycle (`status`) | bridge + manager map | supervisor diffs desired vs running every 10s | ✅ | ✅ |
 | Gemini socket leg | bridge | booleans + a teardown **epoch**; exposed as a derived enum | ⚠️ derived, not driven | ✅ |
 | Which bridges should exist | supervisor | `computeDesiredLanguages` over room presence | ✅ | ✅ |
-| Listener's connection to their translator | ListenViewer | ensure-loop on participant change + 10s tick | ✅ | ✅ presence only |
+| Listener's connection to their translator | ListenViewer | subscription reconciled on participant change; the bot itself is the supervisor's | ✅ | ✅ presence only |
 | Listener's own room connection | ListenViewer | `onError` only | ❌ | ❌ |
 | Broadcaster's "am I live?" | BroadcastControl | `onError` only | ❌ | ❌ |
 | Server ↔ Y-Sweet doc connection | `ServerDoc` | provider's own reconnect, unobserved | ❌ | ❌ |
@@ -68,7 +68,7 @@ flowchart LR
 
   BC -- "mic audio + speaks attribute" --> LK
   LV -- "joins room w/ listen attribute" --> LK
-  LV -- "POST /translate (nudge), /token" --> API
+  LV -- "POST /token (carries listen)" --> API
   BC -- "POST /token (organizer)" --> API
   API --> SUP --> BR
   LK -- "listParticipants (presence = demand)" --> SUP
@@ -94,9 +94,11 @@ each client's `wantLive`), with nothing reconciling them. Three are gone as *sto
   signal the supervisor reads. The client's intent and the server's view of it are the same
   fact, not two copies of it.
 
-`POST /translate` still exists, but it is a *nudge* — a fast path so the pane can show a
-translator identity without waiting up to 10s for the next tick. It stamps demand and
-returns; it is not how the bridge stays alive.
+There is no other way to ask for a bridge. `POST /translate`, which started one directly,
+was removed in 2026-12: it was the one path that could start a bridge with no broadcaster
+present (a listener opting in after the talk ended ran a Gemini session until the stop
+grace), and nothing needed it — the translator's identity is `translator-<code>`, every
+client since July sends `listen`, and the token route already pokes the supervisor.
 
 ## The state machines as actually implemented
 
@@ -137,7 +139,7 @@ tears down. Three details are load-bearing and easy to regress:
 
 ```mermaid
 stateDiagram-v2
-    [*] --> starting : supervisor start / getOrCreate nudge
+    [*] --> starting : supervisor start
     starting --> active : start() succeeds
     starting --> error : start() throws (ensureBridge retries ×3, 500ms backoff)
     active --> closed : stop() — deliberate teardown
@@ -184,20 +186,19 @@ the reconnect paths still means holding several fields in your head at once.
 ```mermaid
 stateDiagram-v2
     [*] --> transcriptOnly : mount (Yjs only, no LiveKit)
-    transcriptOnly --> connecting : "Listen Live" → wantLive=true<br/>POST /translate, POST /token
+    transcriptOnly --> connecting : "Listen Live" → wantLive=true<br/>POST /token (listen attribute)
     connecting --> live : conn set → LiveKitRoom joins w/ listen attribute
     connecting --> error : fetch fails
     live --> error : LiveKitRoom onError
     error --> connecting : Retry button (fresh token)
-    live --> live : translator missing → amber dot + re-POST /translate<br/>(every 10s, gated on speaker presence)
+    live --> live : translator missing → amber dot<br/>(the supervisor starts it from our listen attribute)
     live --> looksIdle : own room connection lost  ⚠️
     note right of looksIdle
       ⚠️ No RoomEvent.Disconnected / Reconnecting handler
       anywhere in src/. A terminal disconnect empties
       remoteParticipants, so the pane shows a gray dot and
       "waiting for speaker" — indistinguishable from the
-      pre-service wait. The ensure-loop is gated on speaker
-      presence, so it goes quiet too. Nothing recovers.
+      pre-service wait. Nothing recovers.
     end note
 ```
 
@@ -211,14 +212,14 @@ failure each one covers:
   an event-driven subscriber goes deaf and a presence-driven one does not. Same SDK, same
   options, opposite outcome — the lesson is written up in
   [live-audio-journal.md](live-audio-journal.md#failure-mode-2--the-full-reconnect-2026-07-12).
-- **Bot existence** is re-requested every 10s while the speaker is present and our translator
-  is not. This is the client-side mirror of the supervisor, and it is now a *backstop* rather
-  than the primary mechanism — the supervisor gets there first in every case we know of. It
-  earns its keep against server-side loss we haven't imagined yet.
-
-The **speaker-presence gate on the ensure-loop** is not incidental: ungated, it churns
-(request → wind down → request) through the entire pre-broadcast wait, fighting the
-supervisor. Gated, the re-request fires exactly when demand becomes satisfiable, so it sticks.
+- **Bot existence** is not the client's to ensure. It used to re-request a missing bot every
+  10s as a backstop to the supervisor, but the supervisor got there first in every case we
+  saw, and the re-request was a second way to start a bridge that bypassed the
+  broadcaster rule. The client now only reports the gap (amber) and leaves recovery to the
+  supervisor's next tick. The one redundancy given up: if LiveKit's room API stays
+  unreadable for longer than the stop grace while the room itself still works, the
+  supervisor sees no demand and winds bridges down, where the re-requests would have held
+  them up.
 
 The three-light dot (gray = no speaker, amber = speaker live but our bot missing, green =
 wired) covers original-language listeners too: the audio is fine there, but a missing
@@ -267,7 +268,7 @@ rows are the regression checklist: each one names a mechanism whose removal woul
 | 10 | Long session, transcript append cost | ✅ | `TranscriptSegmentLog` appends into segments; the per-delta `ytext.toString()` scan of the whole day-scoped doc is gone. |
 | 11 | 4h token TTL | ⚠️ | Still 4h ([server.ts:421](../server.ts#L421)). A full reconnect past it cannot complete. When the failure surfaces as `onError`, the listener's Retry button mints a fresh token and recovers (observed working in the field); when it surfaces as a plain disconnect, nothing surfaces at all. The broadcaster has no equivalent either way. |
 | 12 | Y-Sweet websocket drop in a session's `ServerDoc` | ❌ | Unchanged. Provider reconnect is assumed, never observed; no health signal, no telemetry. |
-| 13 | Listener opts in **before** the broadcast starts | ✅ | See the case study below. Closed three ways: the supervisor starts the bridge when the broadcaster appears, the client's gated ensure-loop backstops it, and the three-light dot shows amber rather than green while the bot is missing — so even the unfixed version would no longer *lie*. |
+| 13 | Listener opts in **before** the broadcast starts | ✅ | See the case study below. Closed two ways: the supervisor starts the bridge when the broadcaster appears, and the three-light dot shows amber rather than green while the bot is missing — so even the unfixed version would no longer *lie*. |
 
 ### Case study (2026-07-19, fixed): the waiting-room reap
 

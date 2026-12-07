@@ -6,15 +6,15 @@
  * asked to hear (the `listen` participant attribute their token carries), IS the demand
  * signal; the supervisor loop diffs that against the bridges actually running and
  * starts, stops, or recreates bridges to close the gap. The loop runs on an interval
- * and on pokes (a token issued, a listener's /translate request), so every failure mode
- * that loses a bridge — server restart, room disconnect, a crashed start — heals on the
- * next tick as long as demand persists. Design rationale and the incident history are
- * in docs/live-audio-state-architecture.md.
+ * and on pokes (a token issued), so every failure mode that loses a bridge — server
+ * restart, room disconnect, a crashed start — heals on the next tick as long as demand
+ * persists. It is the only thing that starts a bridge. Design rationale and the incident
+ * history are in docs/live-audio-state-architecture.md.
  *
  * Usage:
  *   const manager = TranslationSessionManager.getInstance();
  *   manager.init({ docFactory, livekit });       // once, at server boot
- *   const bridge = await manager.getOrCreate(sessionId, targetLanguage, organizerIdentity);
+ *   manager.poke(sessionId);                     // presence is about to change
  */
 
 import type { SimulateScenarioKind } from "@livekit/rtc-node";
@@ -25,6 +25,7 @@ import {
   normalizeSourceLanguage,
   writeSourceLanguage,
 } from "../src/liveAudioConfig.ts";
+import { isListenLanguage } from "../src/listenLanguages.ts";
 import { writeLiveAudioProblem } from "../src/liveAudioStatus.ts";
 import { appendInputLevel, type InputLevelMinute } from "../src/liveAudioLevels.ts";
 import type { LiveAudioProblem } from "../src/liveAudioStatus.ts";
@@ -223,7 +224,10 @@ export function computeDesiredLanguages(
     // A listener asking for the spoken language is asking for the original audio,
     // which the speaker is already publishing. Guarded here as well as in the client
     // so a stale or hand-made token can't conjure a translate-X-into-X bridge.
-    if (lang && lang !== sourceLanguage) desired.add(lang);
+    // Anyone may hold a listener token, so the attribute is only a request: a code
+    // Gemini Live can't translate into would be a bridge that costs and never works,
+    // and an unbounded set of codes would be an unbounded number of bridges.
+    if (lang && lang !== sourceLanguage && isListenLanguage(lang)) desired.add(lang);
   }
   return desired;
 }
@@ -296,13 +300,13 @@ export class TranslationSessionManager {
   private docs: Map<string, ServerDoc> = new Map();
 
   // Map<sessionId, BCP-47> — the language each live room is being spoken in. Refreshed
-  // from presence on every reconcile (which is what makes it survive a server restart)
-  // and stamped directly by the token route, so a broadcaster who has only just asked
-  // for a token is already known to the paths that don't read presence themselves.
+  // from presence on every reconcile while a broadcaster is present, which is what makes
+  // it survive a server restart.
   private sourceLanguages: Map<string, string> = new Map();
 
   // Map<sessionId, Map<language, epoch-ms>> — when demand for a language last existed
-  // (a matching listener present, or a /translate nudge). Drives the stop grace.
+  // (a broadcaster present and, for a translation, a listener asking for it). Drives
+  // the stop grace.
   private lastDesiredAt: Map<string, Map<string, number>> = new Map();
 
   // Map<`${sessionId}:${language}`, epoch-ms> — last supervisor-initiated start
@@ -375,17 +379,6 @@ export class TranslationSessionManager {
     this.startSupervisor();
   }
 
-  /**
-   * Record what a room is being spoken in, ahead of the broadcaster actually joining.
-   * The token route calls this so `getOrCreate` — which runs off a listener's request,
-   * with no presence snapshot in hand — files the transcript under the right language
-   * from the very first delta instead of from the first reconcile tick.
-   */
-  setSourceLanguage(sessionId: string, code: string | undefined): void {
-    if (!code || code.trim() === "") return;
-    this.sourceLanguages.set(sessionId, normalizeSourceLanguage(code));
-  }
-
   /** What a room is being spoken in, falling back to the deployment default. */
   getSourceLanguage(sessionId: string): string {
     return this.sourceLanguages.get(sessionId) ?? this.defaultSourceLanguage;
@@ -401,40 +394,6 @@ export class TranslationSessionManager {
     void this.reconcileRoom(sessionId).catch((e) => {
       console.error(`[SessionManager] poke reconcile failed for ${sessionId}:`, e);
     });
-  }
-
-  /**
-   * Ensure translation is running for a language and return its bridge — the fast
-   * path behind POST /translate, so the response can carry the translator identity.
-   * Also stamps demand for the language, covering listeners whose token predates the
-   * `listen` attribute. The supervisor remains the authority on teardown; nothing
-   * here counts subscribers.
-   */
-  async getOrCreate(
-    sessionId: string,
-    targetLanguage: string,
-    organizerIdentity: string
-  ): Promise<TranslationBridge> {
-    const now = Date.now();
-    const primary = this.primaryTargetFor(sessionId);
-    // Asking to be translated into the language already being spoken is a request for
-    // the original audio; hand back the primary bridge rather than starting a
-    // translate-X-into-X session nobody would hear. Mirrors the same skip in
-    // computeDesiredLanguages, so the two paths can't disagree about what exists.
-    const wanted =
-      targetLanguage === this.getSourceLanguage(sessionId) ? primary : targetLanguage;
-    const stamps = this.getStamps(sessionId);
-    stamps.set(wanted, now);
-    stamps.set(primary, now);
-
-    const transcript = this.transcriptLogFor(sessionId);
-
-    // Always keep the primary bridge alive (the spoken-language transcript writer).
-    const primaryBridge = await this.ensureBridge(sessionId, primary, organizerIdentity, transcript);
-    if (wanted === primary) {
-      return primaryBridge;
-    }
-    return this.ensureBridge(sessionId, wanted, organizerIdentity, transcript);
   }
 
   /** The always-on bridge's target for this room, given what it's being spoken in. */

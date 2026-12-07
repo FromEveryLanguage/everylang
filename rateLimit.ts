@@ -1,14 +1,14 @@
 /**
- * A crude per-caller request cap for the two endpoints a write key can't protect.
+ * A crude per-caller request cap for the endpoint a write key can't protect.
  *
- * `/api/tts` and `/api/livekit/translate` are called by *listeners* — legitimately, and
- * often — so they cannot require an editor's key (see docs/WRITE_KEYS.md). That makes
- * them the whole of the unmetered spend once `WRITE_AUTH_MODE=enforce` closes everything
- * else, and the first place anyone holding the URL will land.
+ * `/api/tts` is called by *listeners* — legitimately, and often — so it cannot require an
+ * editor's key (see docs/WRITE_KEYS.md). That makes it the unmetered spend once
+ * `WRITE_AUTH_MODE=enforce` closes everything else, and the first place anyone holding
+ * the URL will land.
  *
  * This is a stopgap, not the answer. The answer is in that doc's TODO: TTS should only
- * speak lines that are actually in the notes, and there should be a ceiling on live
- * translator bots. This just makes a script cost something before it costs money.
+ * speak lines that are actually in the notes. This just makes a script cost something
+ * before it costs money.
  *
  * Deliberately generous, and deliberately dependency-free so it is easy to revert.
  *
@@ -16,10 +16,9 @@
  *
  * **A congregation shares one address.** Everyone on the church wifi arrives from a single
  * public IP, so a limit tight enough to be interesting is also tight enough to cut off the
- * room. The defaults are set well above what a full service generates — a listener pings
- * `/api/livekit/translate` every 10s, and auto-speak fetches a line at a time — and the
- * failure they are guarding against is a script in a loop, which is orders of magnitude
- * away, not a factor of two.
+ * room. The default is set well above what a full service generates — auto-speak fetches
+ * a line at a time — and the failure it guards against is a script in a loop, which is
+ * orders of magnitude away, not a factor of two.
  *
  * **The caller key is spoofable.** It prefers `X-Forwarded-For` over `req.ip`, because
  * behind a reverse proxy `req.ip` is the *proxy* — which would collapse every listener

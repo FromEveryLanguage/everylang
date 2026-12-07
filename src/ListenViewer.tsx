@@ -10,7 +10,7 @@
 // still reads the talk from its first word, and one who presses it late gets the
 // history. Nothing here touches LiveKit until they do press it. Read for free, opt
 // in to hear.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   LiveKitRoom,
   RoomAudioRenderer,
@@ -28,22 +28,9 @@ import { apiFetch } from "./writeKey";
 const ORGANIZER_PREFIX = "organizer-";
 const TRANSLATOR_PREFIX = "translator-";
 
-// How often to re-request a missing translator bot (and the grace we give a
-// just-requested one to appear before the first re-request).
-const ENSURE_TRANSLATOR_INTERVAL_MS = 10_000;
-
 interface ConnectInfo {
   token: string;
   serverUrl: string;
-  // The translator bot to hear, or null when listening to the original audio.
-  translatorIdentity: string | null;
-}
-
-interface TranslateResp {
-  translatorIdentity?: string;
-  status?: string;
-  targetLanguage?: string;
-  error?: string;
 }
 interface TokenResp {
   token?: string;
@@ -56,15 +43,11 @@ interface TokenResp {
 // (the translator bot, or the speaker's original mic). The transcript itself is
 // rendered by the parent, outside the room.
 function ListenAudio({
-  docId,
   translatorLanguage,
-  translatorIdentity,
   audioOn,
   onToggleAudio,
 }: {
-  docId: string;
   translatorLanguage: string | null;
-  translatorIdentity: string | null;
   audioOn: boolean;
   onToggleAudio: () => void;
 }) {
@@ -76,49 +59,18 @@ function ListenAudio({
     p.identity.startsWith(ORGANIZER_PREFIX)
   );
   // What this pane depends on beyond the speaker. For a translation it's our own bot
-  // (identities are deterministic: translator-<code>). For original audio the speaker's
+  // (identities are deterministic: translator-<code>), which the server's supervisor
+  // starts because our token says `listen: <code>` — there is nothing to request. For original audio the speaker's
   // mic is the audio, but the transcript still comes from a bot — the server's default
   // bridge — so *some* translator has to be present for this pane to be fully working.
   // Checking the prefix rather than naming that language keeps the server's choice of
   // default out of the client.
-  const translatorPresent = translatorLanguage
-    ? remoteParticipants.some((p) => p.identity === `translator-${translatorLanguage}`)
+  const translatorIdentity = translatorLanguage ? `${TRANSLATOR_PREFIX}${translatorLanguage}` : null;
+  const translatorPresent = translatorIdentity
+    ? remoteParticipants.some((p) => p.identity === translatorIdentity)
     : remoteParticipants.some((p) => p.identity.startsWith(TRANSLATOR_PREFIX));
 
-  // Self-heal backstop: the server's presence supervisor recreates lost bridges from
-  // our `listen` attribute, but if that path is ever wrong or slow, re-requesting
-  // here converges too — same reconcile principle, run from both ends. Gated on
-  // speaker presence so a pre-broadcast wait doesn't churn against the supervisor's
-  // wind-down (docs/live-audio-state-architecture.md, "the waiting-room reap"): the
-  // re-request then fires exactly when demand becomes satisfiable, so it sticks.
   const needsTranslator = speakerPresent && !translatorPresent;
-  const lastEnsureRef = useRef(0);
-  // Stamp mount time (not in render — Date.now is impure there) so the bot the parent
-  // just requested gets one full interval to appear before the first re-request.
-  useEffect(() => {
-    lastEnsureRef.current = Date.now();
-  }, []);
-  useEffect(() => {
-    // Only a translation is ours to re-request. The default bridge that writes the
-    // transcript isn't requested by anyone — the supervisor runs it for any live
-    // broadcaster — so on original audio there is nothing for us to ensure.
-    if (!needsTranslator || !translatorLanguage) return;
-    const ensure = () => {
-      const now = Date.now();
-      if (now - lastEnsureRef.current < ENSURE_TRANSLATOR_INTERVAL_MS) return;
-      lastEnsureRef.current = now;
-      void apiFetch("/api/livekit/translate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionId: docId, targetLanguage: translatorLanguage }),
-      }).catch(() => {
-        // Transient; the next tick retries.
-      });
-    };
-    ensure();
-    const id = setInterval(ensure, ENSURE_TRANSLATOR_INTERVAL_MS);
-    return () => clearInterval(id);
-  }, [needsTranslator, docId, translatorLanguage]);
 
   // Subscribe to the audio we want only while audio is enabled: the translator
   // bot for a translation, or the speaker's raw mic on "Original".
@@ -190,8 +142,8 @@ export function ListenViewer({ language }: { language: string }) {
   const sourceLanguage = useSourceLanguage();
   // The bot this pane needs, or null for original audio — where we listen to the
   // speaker directly and read a transcript the server already writes for every live
-  // broadcaster. Null is the whole "original" special case: no /translate request, no
-  // demand attribute, nothing to re-request. It used to claim the default language for
+  // broadcaster. Null is the whole "original" special case: no demand attribute, and
+  // no bot of our own to wait for. It used to claim the default language for
   // all three, which spun up a bridge we didn't need and counted us on the broadcaster
   // dashboard as a listener of a language we weren't hearing.
   //
@@ -219,21 +171,6 @@ export function ListenViewer({ language }: { language: string }) {
     let cancelled = false;
     const connect = async () => {
       try {
-        // Ask the server to spin up (or reuse) our translator bot. Skipped entirely on
-        // original audio: we need no bot, and the transcript's bridge is the server's
-        // to run.
-        let translatorIdentity: string | null = null;
-        if (translatorLanguage) {
-          const tr = (await apiFetch("/api/livekit/translate", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ sessionId: docId, targetLanguage: translatorLanguage }),
-          }).then((r) => r.json())) as TranslateResp;
-          if (tr.error) throw new Error(tr.error);
-          if (!tr.translatorIdentity) throw new Error("Incomplete response from server");
-          translatorIdentity = tr.translatorIdentity;
-        }
-
         // No identity: the server assigns one from the role. A client-chosen identity is
         // a claim on a seat in the room — LiveKit evicts whoever already holds it — so
         // picking our own could knock out another listener, the translator bot, or the
@@ -241,8 +178,9 @@ export function ListenViewer({ language }: { language: string }) {
         //
         // listenLanguage rides into the LiveKit token as a participant attribute:
         // it's how the server's translation supervisor reads demand from room
-        // presence, so our bridge survives as long as we're in the room — no
-        // refcounts, no unload beacon. Sent only when we actually want a bot, so
+        // presence — the only way to ask for a bot, so our bridge starts once we've
+        // joined and survives as long as we're in the room — no refcounts, no
+        // unload beacon. Sent only when we actually want a bot, so
         // "demand" stays a true statement about what someone is listening to.
         const tk = (await apiFetch("/api/livekit/token", {
           method: "POST",
@@ -259,7 +197,7 @@ export function ListenViewer({ language }: { language: string }) {
         }
 
         if (cancelled) return;
-        setConn({ token: tk.token, serverUrl: tk.serverUrl, translatorIdentity });
+        setConn({ token: tk.token, serverUrl: tk.serverUrl });
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));
       }
@@ -322,9 +260,7 @@ export function ListenViewer({ language }: { language: string }) {
         className="w-full shrink-0 h-auto"
       >
         <ListenAudio
-          docId={docId}
           translatorLanguage={translatorLanguage}
-          translatorIdentity={conn.translatorIdentity}
           audioOn={audioOn}
           onToggleAudio={() => setAudioOn((v) => !v)}
         />

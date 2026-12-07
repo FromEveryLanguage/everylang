@@ -280,19 +280,14 @@ function requireWriteKey(route: string): express.RequestHandler {
 }
 
 // ---------------------------------------------------------------------------
-// Rate limits for the two endpoints a write key can't protect (see rateLimit.ts).
-//
-// Listeners call these legitimately and often, so they can't require a key — which makes
-// them the whole of the unmetered spend once enforcement closes everything else. The
-// defaults sit far above a real service (a listener pings /translate every 10s; auto-speak
-// fetches one line at a time) because a congregation shares one public address and the
-// thing being stopped is a script in a loop, not a busy Sunday. Set either to 0 to disable.
+// Rate limit for TTS, the endpoint viewers call that a write key can't protect (see
+// rateLimit.ts). Listeners call it legitimately and often, so it can't require a key —
+// which makes it the unmetered spend once enforcement closes everything else. The default
+// sits far above a real service (auto-speak fetches one line at a time) because a
+// congregation shares one public address and the thing being stopped is a script in a
+// loop, not a busy Sunday. Set to 0 to disable.
 // ---------------------------------------------------------------------------
 const TTS_RATE_LIMIT_PER_MIN = limitFromEnv(process.env.TTS_RATE_LIMIT_PER_MIN, 600);
-const TRANSLATE_RATE_LIMIT_PER_MIN = limitFromEnv(
-  process.env.TRANSLATE_RATE_LIMIT_PER_MIN,
-  1200,
-);
 
 function makeCostLimiter(route: string, limit: number): express.RequestHandler {
   console.log(
@@ -313,10 +308,6 @@ function makeCostLimiter(route: string, limit: number): express.RequestHandler {
 }
 
 const ttsRateLimit = makeCostLimiter('/api/tts', TTS_RATE_LIMIT_PER_MIN);
-const translateRateLimit = makeCostLimiter(
-  '/api/livekit/translate',
-  TRANSLATE_RATE_LIMIT_PER_MIN,
-);
 
 const app = express();
 // Compress before anything is served: nothing in front of us does it (Fly's proxy passes
@@ -526,8 +517,9 @@ app.post('/api/livekit/token', makeOrganizerGate(writeAuth), async (req, res) =>
     const room = req.body?.room as string | undefined;
     // The language this listener wants translated (BCP-47). Carried as a participant
     // attribute so the translation supervisor can read demand straight from room
-    // presence — no refcount, no beacon. Optional: attribute-less listeners still get
-    // the default bridge, and their /translate request stamps their language.
+    // presence — no refcount, no beacon, and no other way to ask for a bot. Optional:
+    // a listener on the original audio sends none. Codes outside the listen set are
+    // ignored by the supervisor (computeDesiredLanguages), so this needn't check.
     const listenLanguage = req.body?.listenLanguage as string | undefined;
     // The language the broadcaster is speaking (BCP-47), from the broadcast pane. Rides
     // into the room as the `speaks` attribute so the translation supervisor reads it
@@ -572,11 +564,7 @@ app.post('/api/livekit/token', makeOrganizerGate(writeAuth), async (req, res) =>
     });
     const token = await at.toJwt();
 
-    // Tell the supervisor now rather than waiting for the broadcaster to appear in a
-    // presence snapshot: a listener's /translate can land first, and a bridge started
-    // before the language is known would file the transcript under the wrong one.
     if (isOrganizer) {
-      TranslationSessionManager.getInstance().setSourceLanguage(room, speakLanguage);
       // The room name *is* the doc id — the third party in #111 that computed the current
       // session for itself. A broadcaster publishing into a room that isn't the current
       // session is the same silent mismatch as the Proclaim service writing to last
@@ -598,33 +586,6 @@ app.post('/api/livekit/token', makeOrganizerGate(writeAuth), async (req, res) =>
   }
 });
 
-// Request (or reuse) a translator bot for a language in a room. The bot spins
-// up a Gemini Live session and publishes translated audio as `translator-<code>`.
-app.post('/api/livekit/translate', translateRateLimit, async (req, res) => {
-  try {
-    if (!getLiveKitConfig()) return res.status(503).json({ error: 'LiveKit not configured' });
-
-    const sessionId = req.body?.sessionId as string | undefined;
-    const targetLanguage = req.body?.targetLanguage as string | undefined; // BCP-47 code, e.g. "fr"
-    if (!sessionId || !targetLanguage) {
-      return res.status(400).json({ error: 'Missing sessionId or targetLanguage' });
-    }
-
-    const manager = TranslationSessionManager.getInstance();
-    const bridge = await manager.getOrCreate(sessionId, targetLanguage, ORGANIZER_IDENTITY);
-    return res.json({
-      translatorIdentity: bridge.identity,
-      status: bridge.status,
-      targetLanguage: bridge.targetLanguage,
-    });
-  } catch (error) {
-    phClient.captureException(error);
-    console.error('LiveKit translate error:', error);
-    return res.status(500).json({ error: 'Failed to start translation: ' + (error as Error).message });
-  }
-});
-
-// List active translator bots + listener counts for a room (drives the speaker dashboard).
 app.get('/api/livekit/translate/status', (req, res) => {
   try {
     if (!getLiveKitConfig()) return res.status(503).json({ error: 'LiveKit not configured' });
