@@ -59,10 +59,9 @@ reads them, which is where they stay correct.
   zone, which the server reckons session dates and the pin expiry on. A container's zone is
   UTC, which files a Sunday-evening service under Monday (issue #111). See
   [docs/CURRENT_SESSION.md](docs/CURRENT_SESSION.md).
-- *Cost and rate control* (`TTS_MAX_CONCURRENT`, `TTS_RATE_LIMIT_PER_MIN`,
-  `TRANSLATE_RATE_LIMIT_PER_MIN`) — the two endpoints viewers call directly and a write key
-  can't protect. Sized to stop a script, not a congregation; `0` disables. See
-  [rateLimit.ts](rateLimit.ts).
+- *Cost and rate control* (`TTS_MAX_CONCURRENT`, `TTS_RATE_LIMIT_PER_MIN`) — TTS, the
+  endpoint viewers call directly that a write key can't protect. Sized to stop a script,
+  not a congregation; `0` disables. See [rateLimit.ts](rateLimit.ts).
 - *Model and prompt overrides* (`GEMINI_STRONG_MODEL`, `SLIDE_TRANSLATION_CONTEXT`,
   `SLIDE_TRANSLATION_LANGUAGES`) — the stronger model used for whole-item slide drafting, the
   general context injected into every slide-translation prompt, and the languages the

@@ -44,10 +44,21 @@ describe("computeDesiredLanguages", () => {
 
   it("wants each listener's language plus the default (source-transcript) bridge", () => {
     const desired = computeDesiredLanguages(
-      [organizer, listener("a", "es"), listener("b", "ht")],
+      [organizer, listener("a", "es"), listener("b", "de")],
       opts
     );
-    expect(desired).toEqual(new Set(["es", "ht", "fr"]));
+    expect(desired).toEqual(new Set(["es", "de", "fr"]));
+  });
+
+  it("ignores a listen code Gemini Live can't translate into", () => {
+    // Anyone may hold a listener token, and the attribute is theirs to fill in: an
+    // unsupported language (ht) or junk must not become a bridge, nor a hundred of
+    // them a hundred bridges.
+    const desired = computeDesiredLanguages(
+      [organizer, listener("a", "ht"), listener("b", "xx-junk"), listener("c", "es")],
+      opts
+    );
+    expect(desired).toEqual(new Set(["es", "fr"]));
   });
 
   it("runs the default bridge for attribute-less listeners (older clients)", () => {
@@ -504,18 +515,5 @@ describe("TranslationSessionManager supervisor", () => {
     const infos = manager.getActiveTranslations("doc-1");
     expect(infos.find((t) => t.language === "es")?.subscriberCount).toBe(2);
     expect(infos.find((t) => t.language === "fr")?.subscriberCount).toBe(1);
-  });
-
-  it("getOrCreate stamps demand so a nudged language survives until presence shows it", async () => {
-    // A listener whose token predates the `listen` attribute nudges via /translate;
-    // the stamp must hold the bridge through the grace even though no attribute
-    // matches, and the supervisor must not stop it on its next tick.
-    const rooms = new Map([["doc-1", [organizer, listener("old-client")]]]);
-    const { manager } = makeManager(rooms);
-    const bridge = await manager.getOrCreate("doc-1", "es", "organizer-host");
-    expect(bridge.status).toBe("active");
-
-    await manager.reconcileAll();
-    expect(runningLanguages(manager, "doc-1")).toEqual(["es", "fr"]);
   });
 });

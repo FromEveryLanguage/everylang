@@ -19,30 +19,34 @@ device is given a key once and keeps it.
 | `POST /api/requestTranslatedBlocks` | yes |
 | `POST /api/slideLibrary` (upsert a saved translation) | yes |
 | `GET /api/slideLibrary`, `POST /api/slideLibrary/lookup` | no |
-| `POST /api/tts`, `POST /api/livekit/translate` | no — **viewers call these** |
+| `POST /api/tts` | no — **viewers call this** |
 
-The last row is the deliberate gap: listeners legitimately request TTS and translator bots,
-so those endpoints cannot require an editor's key. They are still unauthenticated and still
-cost money — and once `enforce` closes everything else, they are the *only* unmetered spend
-left, which is where anyone holding the URL will end up.
+The last row is the deliberate gap: listeners legitimately request TTS, so that endpoint
+cannot require an editor's key. It is still unauthenticated and still costs money — and once
+`enforce` closes everything else, it is the *only* unmetered spend left, which is where
+anyone holding the URL will end up.
 
-Both now carry a crude per-caller rate limit ([rateLimit.ts](../rateLimit.ts)) as a stopgap:
+It carries a crude per-caller rate limit ([rateLimit.ts](../rateLimit.ts)) as a stopgap:
 
 ```sh
 TTS_RATE_LIMIT_PER_MIN=600         # default; 0 disables
-TRANSLATE_RATE_LIMIT_PER_MIN=1200  # default; 0 disables
 ```
 
-The defaults sit far above what a real service generates, on purpose. A congregation
+The default sits far above what a real service generates, on purpose. A congregation
 arrives from a single public address, so a limit tight enough to be interesting is also
-tight enough to cut off the room; what these stop is a script in a loop, which is orders of
+tight enough to cut off the room; what it stops is a script in a loop, which is orders of
 magnitude away. The caller is identified by `X-Forwarded-For` where present, which is
 spoofable — an abuser can evade the cap, which leaves us no worse off than having none.
 
+Translator bots have no endpoint of their own. A listener asks for one with the `listen`
+attribute on their (keyless) LiveKit token, and the supervisor runs a bot only while a
+broadcaster — who does need a key — is in the room, and only for a language Gemini Live
+can translate into. So the ceiling is one bot per supported language, for as long as the
+talk lasts.
+
 Still to build (TODO): `/api/tts` should only speak lines that are actually in the current
-notes, and there should be a ceiling on how many live translator bots
-(`/api/livekit/translate`) can exist at once. Those are the real fixes; the rate limit just
-buys time.
+notes, and the ceiling on live translator bots could be much lower than every supported
+language. Those are the real fixes; the rate limit just buys time.
 
 ## Configuring the server
 
