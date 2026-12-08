@@ -1,6 +1,5 @@
 # Translation Pipeline
 
-
 The unit of translation is a **block**, not a line of markdown — everything in
 [translationUtils.ts](../src/translationUtils.ts) takes `TranslationBlock[]` (`type`, `level`,
 `content`), and `fetchAndCacheTranslations` is the entry point ([useTranslationManager.ts](../src/useTranslationManager.ts)

@@ -1,45 +1,40 @@
 # Block-Based Editor
 
+The notes editor ([BlockEditor.tsx](../src/BlockEditor.tsx)) edits `sourceBlocks`, a Y.Array of
+block Y.Maps. The block shape and its limits are `Block` / `BlockYMap` and the constants in
+[blockTypes.ts](../src/blockTypes.ts); the keyboard behavior is `handleKeyDown` in
+`BlockEditor.tsx`. Those two are the definition: this page only records what they can't say.
 
-The app includes a **block-based collaborative editor** ([BlockEditor.tsx](../src/BlockEditor.tsx)) for managing the source text for the outline:
+## Why blocks carry a `position` instead of using array order
 
-## Architecture
-- **Yjs-backed blocks**: Each block stored as `Y.Map` in a `Y.Array`
-- **Fractional indexing**: Blocks use fractional-index positions for stable ordering
-- **Auto-sizing textareas**: Textareas grow/shrink to fit content
-- **Parent-child structure**: `BlockEditor` manages state, `BlockItem` components handle individual blocks
+Moving an item in a Y.Array means deleting it and inserting a copy. Under concurrent editing,
+that throws away the block's Y.Text, along with any edits someone else is making to it. So
+blocks never move in the array: each has a fractional-index `position` string, and a move or an
+insert between two blocks just writes a new `position` (`generateKeyBetween`). Render order is
+a sort on `position`.
 
-## Block Structure
-Blocks live in the `sourceBlocks` Y.Array. Each is a `Y.Map` with ([blockTypes.ts](../src/blockTypes.ts)):
-- `id`: UUID for stable identity
-- `type`: 'heading' | 'bullet' (only two — there is no paragraph type)
-- `position`: Fractional-index string for ordering
-- `level`: 0-5 (`MAX_INDENT_LEVEL`); on a heading it selects the heading depth, on a bullet the indent
-- `content`: Y.Text for collaborative editing (the `Block` interface exposes it as a plain
-  string snapshot for rendering)
+**Sort with plain string comparison** (`compareBlockPositions`), never `localeCompare`. The
+fractional-indexing keys are ordered by code point and are case-sensitive, so a locale-aware sort
+misorders them (fixed in 141e046).
 
-## Features
-- **Live collaboration**: Multiple users can edit different blocks simultaneously via Yjs
-  (each textarea is bound to its Y.Text with `y-textarea`)
-- **Markdown serialization**: Blocks convert to markdown — `level + 2` `#`s for headings,
-  two-space indentation for bullets
-- **Keyboard shortcuts** (all in `handleKeyDown`, [BlockEditor.tsx](../src/BlockEditor.tsx)):
-  - `Enter`: Split at the cursor into a new block below (a heading splits into a bullet)
-  - `Cmd/Ctrl+Enter`: Trigger translation
-  - `Backspace` at start: Demote — dedent, then heading→bullet, then delete if empty
-  - `#` at start: Promote bullet→heading, or deepen the heading level
-  - `Tab` / `Shift-Tab`: Indent / dedent
-  - `Cmd/Ctrl+H`: Toggle heading
-  - `Cmd/Ctrl+↑` / `Cmd/Ctrl+↓`: Move the block up/down
-  - `↑` at start / `↓` at end: Move focus to the previous/next block
-- **Empty block filtering**: Empty blocks aren't serialized to markdown
+## Only two block types
 
-## Textarea Auto-sizing
-The editor uses a custom auto-sizing solution:
-```typescript
-// Reset height to measure scrollHeight accurately
-textarea.style.height = '0px';
-// Set height to content height
-textarea.style.height = textarea.scrollHeight + 'px';
-```
-This ensures textareas are exactly the right height without extra lines.
+There are headings and bullets, and no paragraph type. `level` means the heading depth on a
+heading and the indent on a bullet. That is why the keys that change structure form one ladder
+rather than separate commands:
+
+- `#` at the start of a block promotes it (bullet → heading → deeper heading).
+- Backspace at the start demotes it one rung (dedent, then heading → bullet), and deletes
+  the block only when it is already an empty top-level bullet. Otherwise Backspace behaves
+  normally.
+
+Enter splits the block at the cursor (a heading's second half becomes a bullet) as a single Yjs
+transaction, and it also triggers translation, as Cmd/Ctrl+Enter does. For the full list of
+shortcuts, read `handleKeyDown`.
+
+## Serialization
+
+Blocks become markdown in two places: `serializeBlocksToMarkdown` in `blockTypes.ts` (the
+editor's `onTextChanged`; empty blocks are dropped), and `blockToMarkdownLine` in
+[translationUtils.ts](../src/translationUtils.ts), which renders the context blocks sent along
+with a translation request.

@@ -1,6 +1,6 @@
 # Text-to-Speech (TTS) System
 
-The TTS system provides both manual and automatic text-to-speech playback with a clean separation of concerns:
+The TTS system provides both manual and automatic text-to-speech playback with a clean separation of concerns.
 
 ## Architecture
 

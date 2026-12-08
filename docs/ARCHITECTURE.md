@@ -172,6 +172,10 @@ writer once each component announces its clientID (planned: via the status heart
 
 ## Key Files
 
+A map for finding your way in, not an inventory: it lists the files worth opening first, and
+new files don't need adding. `docs.test.ts` catches a renamed or deleted file here, but not a
+description that has gone stale.
+
 ### Backend
 - [server.ts](../server.ts) - Express backend with Y-Sweet auth, translation API, and TTS endpoint
 - [sessionRegistry.ts](../sessionRegistry.ts) / [sessionRoutes.ts](../sessionRoutes.ts) - the

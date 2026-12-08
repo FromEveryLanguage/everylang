@@ -10,6 +10,9 @@ Short, surfaced-not-comprehensive documentation. Coding agents can grep; humans 
 
 ## Operations
 
+- [OPERATIONS.md](OPERATIONS.md) — after an incident: where production's logs are (including
+  from earlier containers), reading session docs from the host, and lining up live-audio logs
+  with transcripts.
 - [SMOKE_TEST.md](SMOKE_TEST.md) — the pre-service manual smoke-test checklist, and how PRs
   declare which sections they touch.
 - [CURRENT_SESSION.md](CURRENT_SESSION.md) — which doc everything reads and writes, and who

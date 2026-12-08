@@ -371,4 +371,3 @@ uv run proclaim_service.py
 ```
 
 This runs the service in the foreground so you can see logs directly.
-
