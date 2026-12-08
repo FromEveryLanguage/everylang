@@ -41,6 +41,8 @@ Short, surfaced-not-comprehensive documentation. Coding agents can grep; humans 
 
 ## Design docs
 
+- [decisions-log.md](decisions-log.md) — **draft:** dated, append-only record of decisions
+  the code can't explain (data, policy, "for now" choices); ADRs get a one-line entry.
 - [adr-001-server-owned-slide-sync.md](adr-001-server-owned-slide-sync.md) — **ADR (proposed):**
   the server owns slide publishing and translation; the Proclaim service becomes a snapshot
   pusher with no Yjs dependency. Why a CRDT client shouldn't make the "spend a model call?"
