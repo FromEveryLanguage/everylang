@@ -147,12 +147,13 @@ function ListenAudio({
   // pane needs is missing, green = fully wired. Amber covers original audio too: the
   // audio is unaffected there, but a missing transcript writer means half the pane is
   // silently frozen, and green over frozen text is the one reading that leaves a
-  // listener staring at a stale paragraph believing it's current.
+  // listener staring at a stale paragraph believing it's current. Only amber pulses:
+  // it's the state that is still settling; green is the normal state and holds still.
   const dotClass = !speakerPresent
     ? "bg-gray-400"
     : needsTranslator
       ? "bg-amber-500 animate-pulse"
-      : "bg-green-500 animate-pulse";
+      : "bg-green-500";
   const statusText = !speakerPresent
     ? s.waitingForSpeaker
     : needsTranslator
