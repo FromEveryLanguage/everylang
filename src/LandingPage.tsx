@@ -110,7 +110,7 @@ export function LandingPage({ siteName, siteLanguages, sourceLanguage, hasNotes 
           ▸ {s.landingAnotherLanguage}
         </button>
 
-        <p className="text-center text-sm text-gray-600 dark:text-gray-400">🎧 {s.landingHeadphones}</p>
+        <p className="text-center text-sm text-gray-600 dark:text-gray-400">{s.landingHeadphones}</p>
 
         {hasNotes && slideLanguages.length > 0 && (
           <section className="border-t border-gray-300 dark:border-gray-700 pt-4 flex flex-col gap-2">

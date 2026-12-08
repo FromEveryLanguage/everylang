@@ -176,7 +176,7 @@ function ListenAudio({
           }`}
           onClick={onToggleAudio}
         >
-          {audioOn ? `🔇 ${s.stopAudio}` : `🔊 ${s.listenLive}`}
+          {audioOn ? s.stopAudio : s.listenLive}
         </button>
       </div>
     </>
@@ -306,7 +306,7 @@ export function ListenViewer({ language }: { language: string }) {
             setAudioOn(true);
           }}
         >
-          {`🔊 ${s.listenLive}`}
+          {s.listenLive}
         </button>
       </div>
     );
