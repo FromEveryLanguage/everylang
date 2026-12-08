@@ -61,7 +61,14 @@ export function SessionGate({ children }: { children: ReactNode }) {
         <div className="max-w-md flex flex-col gap-3 text-center">
           <h1 className="text-xl font-bold">{s.sessionUnreachableTitle}</h1>
           <p className="text-sm text-gray-600 dark:text-gray-400">{s.sessionUnreachableBody}</p>
-          <code className="text-xs text-gray-500 dark:text-gray-500 break-all">{state.message}</code>
+          {/* The override and the raw error are for staff; a listener can only retry.
+              Read from the hash like App does: this gate renders before App sets isEditorAtom. */}
+          {window.location.hash.includes('editor') && (
+            <>
+              <p className="text-sm text-gray-600 dark:text-gray-400">{s.sessionUnreachableEditorHint}</p>
+              <code className="text-xs text-gray-500 dark:text-gray-500 break-all">{state.message}</code>
+            </>
+          )}
           <button
             type="button"
             onClick={retry}

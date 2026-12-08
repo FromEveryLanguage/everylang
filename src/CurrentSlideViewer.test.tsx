@@ -83,14 +83,14 @@ describe('CurrentSlideViewerContainer', () => {
   it('renders the waiting state when there is no itemId', () => {
     setStatus({});
     render(<CurrentSlideViewerContainer />);
-    expect(screen.getByText('Waiting for Proclaim data...')).toBeInTheDocument();
+    expect(screen.getByText('Slides will appear here.')).toBeInTheDocument();
   });
 
   it('renders the waiting state when the presentation is missing', () => {
     setStatus({ itemId: 'item-1', slideIndex: 0 });
     // no presentation registered for item-1
     render(<CurrentSlideViewerContainer />);
-    expect(screen.getByText('Waiting for Proclaim data...')).toBeInTheDocument();
+    expect(screen.getByText('Slides will appear here.')).toBeInTheDocument();
   });
 
   it('renders the current slide on the happy path', () => {
