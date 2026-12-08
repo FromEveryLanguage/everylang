@@ -165,21 +165,16 @@ export function BilingualBlockViewer({
 
           {isTTSEnabled && (
             <>
-              <button
-                type='button'
-                aria-label={autoSpeakEnabled ? s.disableAutoTTS : s.enableAutoTTS}
-                aria-pressed={autoSpeakEnabled}
-                onClick={toggleAutoSpeak}
-                className={`
-                  px-3 py-1 rounded text-sm font-medium transition-colors
-                  ${autoSpeakEnabled
-                    ? 'bg-blue-500 text-white hover:bg-blue-600'
-                    : 'bg-gray-200 text-gray-700 hover:bg-gray-300 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600'
-                  }
-                `}
-              >
-                {autoSpeakEnabled ? s.autoSpeak : s.tapToSpeak}
-              </button>
+              {/* A setting, not an action: a checkbox keeps one label while the box shows the state. */}
+              <label className="flex items-center gap-1.5 text-sm font-medium cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={autoSpeakEnabled}
+                  onChange={toggleAutoSpeak}
+                  className="w-4 h-4"
+                />
+                {s.autoSpeak}
+              </label>
               {tts.status === 'error' && (
                 <span className="text-sm text-red-600 dark:text-red-400">
                   {s.ttsError}{tts.errorMessage}

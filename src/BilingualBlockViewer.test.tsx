@@ -113,7 +113,7 @@ describe("BilingualBlockViewer", () => {
 			expect(screen.getByText(tr(FRENCH, "Hello"))).toBeInTheDocument();
 		});
 
-		it("shows auto-speak button for TTS-enabled languages", () => {
+		it("shows auto-speak checkbox for TTS-enabled languages", () => {
 			const blocks = makeBlocks(["Hello"]);
 			render(
 				<BilingualBlockViewer
@@ -124,11 +124,11 @@ describe("BilingualBlockViewer", () => {
 			);
 
 			expect(
-				screen.getByRole("button", { name: /auto text-to-speech/i }),
+				screen.getByRole("checkbox", { name: /auto-speak/i }),
 			).toBeInTheDocument();
 		});
 
-		it("does not show auto-speak button for non-TTS languages", () => {
+		it("does not show auto-speak checkbox for non-TTS languages", () => {
 			const blocks = makeBlocks(["Hello"]);
 			render(
 				<BilingualBlockViewer
@@ -139,7 +139,7 @@ describe("BilingualBlockViewer", () => {
 			);
 
 			expect(
-				screen.queryByRole("button", { name: /auto text-to-speech/i }),
+				screen.queryByRole("checkbox", { name: /auto-speak/i }),
 			).not.toBeInTheDocument();
 		});
 
@@ -281,7 +281,7 @@ describe("BilingualBlockViewer", () => {
 			);
 
 			await user.click(
-				screen.getByRole("button", { name: /enable auto text-to-speech/i }),
+				screen.getByRole("checkbox", { name: /auto-speak/i, checked: false }),
 			);
 
 			await waitFor(() => {
@@ -312,7 +312,7 @@ describe("BilingualBlockViewer", () => {
 			);
 
 			await user.click(
-				screen.getByRole("button", { name: /enable auto text-to-speech/i }),
+				screen.getByRole("checkbox", { name: /auto-speak/i, checked: false }),
 			);
 			await waitFor(() =>
 				expect(mockTTS.speak).toHaveBeenCalledWith(
@@ -365,7 +365,7 @@ describe("BilingualBlockViewer", () => {
 			);
 
 			await user.click(
-				screen.getByRole("button", { name: /enable auto text-to-speech/i }),
+				screen.getByRole("checkbox", { name: /auto-speak/i, checked: false }),
 			);
 
 			expect(mockTTS.speak).not.toHaveBeenCalled();
@@ -395,7 +395,7 @@ describe("BilingualBlockViewer", () => {
 			);
 
 			await user.click(
-				screen.getByRole("button", { name: /enable auto text-to-speech/i }),
+				screen.getByRole("checkbox", { name: /auto-speak/i, checked: false }),
 			);
 			await waitFor(() =>
 				expect(mockTTS.speak).toHaveBeenCalledWith(
@@ -442,7 +442,7 @@ describe("BilingualBlockViewer", () => {
 			);
 
 			await user.click(
-				screen.getByRole("button", { name: /enable auto text-to-speech/i }),
+				screen.getByRole("checkbox", { name: /auto-speak/i, checked: false }),
 			);
 			await waitFor(() =>
 				expect(mockTTS.speak).toHaveBeenCalledWith(
@@ -523,7 +523,7 @@ describe("BilingualBlockViewer", () => {
 			);
 
 			await user.click(
-				screen.getByRole("button", { name: /enable auto text-to-speech/i }),
+				screen.getByRole("checkbox", { name: /auto-speak/i, checked: false }),
 			);
 			await waitFor(() =>
 				expect(mockTTS.speak).toHaveBeenCalledWith(
@@ -535,7 +535,7 @@ describe("BilingualBlockViewer", () => {
 			// Disable while Line 1 is still playing
 			mockTTS.status = "playing";
 			await user.click(
-				screen.getByRole("button", { name: /disable auto text-to-speech/i }),
+				screen.getByRole("checkbox", { name: /auto-speak/i, checked: true }),
 			);
 
 			// Line 1 finishes — Line 2 should NOT start
@@ -577,7 +577,7 @@ describe("BilingualBlockViewer", () => {
 
 			// Enable → Line 1 plays, then Line 2
 			await user.click(
-				screen.getByRole("button", { name: /enable auto text-to-speech/i }),
+				screen.getByRole("checkbox", { name: /auto-speak/i, checked: false }),
 			);
 			await waitFor(() =>
 				expect(mockTTS.speak).toHaveBeenCalledWith(
@@ -603,7 +603,7 @@ describe("BilingualBlockViewer", () => {
 
 			// Disable, then finish Line 2 (playhead lands on index 1)
 			await user.click(
-				screen.getByRole("button", { name: /disable auto text-to-speech/i }),
+				screen.getByRole("checkbox", { name: /auto-speak/i, checked: true }),
 			);
 			mockTTS.status = "idle";
 			onFinished?.(tr(FRENCH, "Line 2"));
@@ -617,7 +617,7 @@ describe("BilingualBlockViewer", () => {
 
 			// Re-enable → should resume at Line 3
 			await user.click(
-				screen.getByRole("button", { name: /enable auto text-to-speech/i }),
+				screen.getByRole("checkbox", { name: /auto-speak/i, checked: false }),
 			);
 			rerender(
 				<BilingualBlockViewer

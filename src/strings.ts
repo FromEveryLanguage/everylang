@@ -28,9 +28,6 @@ export interface AppStrings {
 
   // TTS
   autoSpeak: string;
-  tapToSpeak: string;
-  disableAutoTTS: string;
-  enableAutoTTS: string;
   ttsError: string;
 
   // Bilingual viewer
@@ -231,10 +228,7 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     layoutEverything: 'Everything',
     decreaseFontSize: 'Decrease font size',
     increaseFontSize: 'Increase font size',
-    autoSpeak: '⏸️ Auto-Speak',
-    tapToSpeak: '▶️ Tap to Speak',
-    disableAutoTTS: 'Disable auto text-to-speech',
-    enableAutoTTS: 'Enable auto text-to-speech',
+    autoSpeak: 'Auto-speak',
     ttsError: 'Error: ',
     noContent: 'No content yet',
     notTranslated: '(not translated)',
@@ -401,10 +395,7 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     layoutEverything: 'Tout',
     decreaseFontSize: 'Diminuer la taille du texte',
     increaseFontSize: 'Augmenter la taille du texte',
-    autoSpeak: '\u23f8\ufe0f Parole auto',
-    tapToSpeak: '\u25b6\ufe0f Appuyer pour parler',
-    disableAutoTTS: 'D\u00e9sactiver la synth\u00e8se vocale automatique',
-    enableAutoTTS: 'Activer la synth\u00e8se vocale automatique',
+    autoSpeak: 'Parole auto',
     ttsError: 'Erreur\u00a0: ',
     noContent: 'Aucun contenu pour l\u2019instant',
     notTranslated: '(non traduit)',
@@ -571,10 +562,7 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     layoutEverything: 'Todo',
     decreaseFontSize: 'Disminuir tama\u00f1o de fuente',
     increaseFontSize: 'Aumentar tama\u00f1o de fuente',
-    autoSpeak: '\u23f8\ufe0f Habla autom\u00e1tica',
-    tapToSpeak: '\u25b6\ufe0f Toca para hablar',
-    disableAutoTTS: 'Desactivar texto a voz autom\u00e1tico',
-    enableAutoTTS: 'Activar texto a voz autom\u00e1tico',
+    autoSpeak: 'Habla autom\u00e1tica',
     ttsError: 'Error: ',
     noContent: 'Sin contenido a\u00fan',
     notTranslated: '(no traducido)',
@@ -741,10 +729,7 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     layoutEverything: 'Tout bagay',
     decreaseFontSize: 'Diminye gw\u00f2s\u00e8 l\u00e8t',
     increaseFontSize: 'Ogmante gw\u00f2s\u00e8 l\u00e8t',
-    autoSpeak: '\u23f8\ufe0f Pale otomatik',
-    tapToSpeak: '\u25b6\ufe0f Peze pou pale',
-    disableAutoTTS: 'Dezaktive t\u00e8ks-an-vwa otomatik',
-    enableAutoTTS: 'Aktive t\u00e8ks-an-vwa otomatik',
+    autoSpeak: 'Pale otomatik',
     ttsError: 'Er\u00e8\u00a0: ',
     noContent: 'Pa gen kontni pou kounye a',
     notTranslated: '(pa tradui)',
