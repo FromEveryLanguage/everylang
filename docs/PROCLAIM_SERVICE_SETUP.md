@@ -24,6 +24,8 @@ bash install_proclaim_service.sh --server-url=https://ncf.fromeverylanguage.com
 ```
 
 That's it! The installer will:
+- ✓ Fetch the PostHog key and host from the server's public `/api/config`, so error reports
+  land in the same project without the key being managed separately
 - ✓ Generate the plist from the template with your current user, paths, and log directory
 - ✓ Create the log directory
 - ✓ Install the plist to `~/Library/LaunchAgents/`
@@ -35,10 +37,19 @@ Options:
 
 | Flag | Meaning |
 |---|---|
-| `--server-url=<url>` | The app server snapshots are POSTed to — not Y-Sweet (default `https://ncf.fromeverylanguage.com`) |
+| `--server-url=<url>` | The app server snapshots are POSTed to — not Y-Sweet. The default is in `--help`: the hostname has changed before, and the script is the one copy that can't go stale |
 | `--branch=<branch>` | Release branch to track (default `proclaim-stable`) |
 | `--write-key=<key>` | Shared key authorizing this machine's writes (see below). Omit on a reinstall to keep the installed key |
 | `--no-auto-update` | Install without the pull-on-launch update; runs whatever is checked out |
+
+### Never move the launcher or the entry point
+
+**The generated plist bakes absolute paths** for `proclaim_service_launch.sh` and
+`proclaim_service.py`, and auto-update never rewrites the plist — it only fast-forwards the
+git checkout. So moving or renaming either file breaks every installed machine on its next
+launch, and breaks it *after* the update has been pulled in, with launchd retrying a path
+that will never exist again. Those two files stay where they are unless every deployment is
+reinstalled. The modules they import are free to move.
 
 ### Write key
 
