@@ -75,7 +75,9 @@ derived data) drives the testing/replay strategy.
 
 ## The Yjs doc is stimulus + response mixed together
 
-Every writer below shares one Y.Doc per service. When recording or replaying, record each
+Every writer below shares one Y.Doc per service. The header comment in
+[sessionExport.ts](../sessionExport.ts) is the canonical list of its keys — the exporter has to
+read all of them, so it is the copy that can't silently fall behind. When recording or replaying, record each
 component at its **true input boundary** — never the Yjs doc wholesale, because most of the
 doc is *derived* data that the system under test will regenerate.
 
@@ -83,9 +85,12 @@ doc is *derived* data that the system under test will regenerate.
 |---|---|---|
 | Human editor (browser) | `sourceBlocks` edits | Keystrokes — these *are* Yjs deltas; Yjs-level recording is correct **only** for this writer |
 | Server slide feed (`slideSnapshotRoutes.ts` / `slideSync.ts`, fed by `proclaim_service.py`) | `proclaimServiceOrder`, `proclaimPresentations`, `proclaimStatus`, `slideTranslations`, `status.proclaimService` | The `FeedSnapshot` POSTs — which the service builds from Proclaim's local HTTP API + `PresentationManager.db` |
-| translation-bridge / transcript-log | `liveTranscriptSegments-{code}` (one utterance per entry, stamped `startedAt` + `endedAt`; the silence between utterances is derived from those, not stored) | Organizer audio track + Gemini Live responses — including *when* each delta arrived, which only the writer sees |
+| translation-bridge / transcript-log | `liveTranscriptSegments-{code}` (one utterance per entry, stamped `startedAt` + `endedAt`; the silence between utterances is derived from those, not stored); `liveAudioInputLevels` (primary bridge only: once-a-minute sound-board level summaries, charted on `/status`) | Organizer audio track + Gemini Live responses — including *when* each delta arrived, which only the writer sees |
 | Block translation manager | per-language translations, `notesTranslationCache` | Source blocks + `/api/requestTranslatedBlocks` (Gemini) |
 | Slide translation agent | slide translations, conversations, library | Slide texts + Gemini |
+
+Note the two language namespaces in those keys: notes and slides use display names
+(`French`), live-audio transcripts use BCP-47 codes (`fr`).
 
 Recorded *outputs* of a component have exactly two legitimate uses: as a **stand-in** when
 that component is out of the loop (simulated mode), or as a **golden reference** when it is
@@ -115,7 +120,8 @@ writer once each component announces its clientID (planned: via the status heart
   they go live (`speaks` on their LiveKit token, plus `liveAudioConfig.sourceLanguage` in the
   doc); everything downstream reads it rather than assuming English — the code the input
   transcript is filed under, the listen picker's "Original" entry, and which language the
-  always-on bridge targets (English talk → the deployment default `fr`; anything else → `en`).
+  always-on bridge targets (`primaryTargetLanguage`: English talk → the deployment default
+  `fr`; anything else → `en`), and which transcript an export marks as the source.
   A broadcaster who declares nothing gets `LIVE_AUDIO_SOURCE_LANGUAGE`, default `en`, which is
   what the macOS audio feeder and any pre-existing client land on. Whichever way it is
   resolved, the supervisor mirrors the answer into `liveAudioConfig.sourceLanguage` on every
@@ -164,44 +170,6 @@ writer once each component announces its clientID (planned: via the status heart
   real consumers offline — the network-free regression test, driven by a committed synthetic
   fixture (`tests/fixtures/synthetic_service.jsonl`).
 
-## Core Collaboration Flow
-
-The app uses **Yjs** for real-time collaborative state management:
-
-1. **Y-Sweet authentication** ([server.ts](../server.ts)): Backend issues read-only or full access tokens based on editor status, gated on a write key (an unauthorized editor request is downgraded to read-only, not refused)
-2. **Shared Y.Doc** per session: Each session has a shared Yjs document, identified by the doc
-   id the server names (see *The Current Session* above); `?doc=` overrides it
-3. **Key shared data structures** (the header comment in [sessionExport.ts](../sessionExport.ts) is
-   the canonical description — it has to read all of them):
-   - `sourceBlocks` (Y.Array of block Y.Maps): the notes being taken
-   - `notesTranslationCache` (Y.Map): `${language}:${content}` → translated string, so unchanged
-     text is never re-translated
-   - `proclaimPresentations` (Y.Map): itemId → `{title, itemId, slides: string[]}`
-   - `proclaimServiceOrder` (Y.Map): `order` → itemId[]
-   - `proclaimStatus` (Y.Map): current Proclaim status (itemId, slideIndex)
-   - `slideTranslations` (Y.Map): `slideTranslationKey(language, text)` → translation entry
-   - `liveTranscriptSegments-{code}` (Y.Array): live-speech utterances per language, written by
-     the server-side bridge (see [src/transcriptKeys.ts](../src/transcriptKeys.ts); older sessions
-     have a `liveTranscript-{code}` Y.Text instead)
-   - `liveAudioConfig` (Y.Map): `sourceLanguage` — which of those codes is the speaker's own
-     words rather than a translation ([src/liveAudioConfig.ts](../src/liveAudioConfig.ts))
-   - `liveAudioInputLevels` (Y.Array): once-a-minute sound-board level summaries from the
-     primary bridge, charted on `/status` ([src/liveAudioLevels.ts](../src/liveAudioLevels.ts))
-   - `slideConversations` (Y.Map), `status` (Y.Map): the slide Q&A panel, and per-service status
-     reporting (e.g. the Proclaim service's `proclaimService` entry)
-
-   Note the two language namespaces: notes/slides use display names (`French`), live-audio
-   transcripts use BCP-47 codes (`fr`).
-
-   **English is not privileged in the live-audio path.** The spoken language is a per-session
-   value: the broadcaster declares it in the broadcast pane, which writes it to
-   `liveAudioConfig` *and* onto their LiveKit token as the `speaks` attribute (the supervisor
-   decides from room presence and can't wait on a doc sync; the doc copy is what viewers and
-   exports read later). Everything that depends on the spoken language follows it — which code the
-   input transcript is filed under, what "Original" means in the listen picker, which language
-   the always-on bridge translates into (`primaryTargetLanguage`), and which transcript an
-   export marks as the source.
-
 ## Key Files
 
 ### Backend
@@ -218,7 +186,7 @@ The app uses **Yjs** for real-time collaborative state management:
   - [proclaim_feed.py](../proclaim_feed.py) - `ProclaimClient` + `ProclaimFeed` (the source), emits a snapshot per poll
   - [snapshot_pusher.py](../snapshot_pusher.py) - `HttpSnapshotPusher`: POSTs snapshots on change + heartbeat, retries forever
   - [slide_replay.py](../slide_replay.py) - record/replay of the `FeedSnapshot` stream (issue #70, Proclaim slice): `RecordingSlideFeed` (`--record`), `ReplaySlideFeed` (`--replay`)
-  - [proclaim_lib.py](../proclaim_lib.py) - DB access + rich-text/XML slide parsing (unchanged, shared)
+  - [proclaim_lib.py](../proclaim_lib.py) - DB access + rich-text/XML slide parsing
 
 ### Frontend Core
 - [App.tsx](../src/App.tsx) - Main React app with routing and layout system
@@ -243,7 +211,7 @@ The app uses **Yjs** for real-time collaborative state management:
 
 ### Live Audio (LiveKit + Gemini Live)
 Lazily imported in [App.tsx](../src/App.tsx) so the LiveKit SDK stays out of the main bundle.
-[docs/live-audio-journal.md](live-audio-journal.md) is the dated record of what services
+[live-audio-journal.md](live-audio-journal.md) is the dated record of what services
 have taught us here; read it before changing the bridge, and add to it rather than writing
 incident history into comments.
 - [ListenViewer.tsx](../src/ListenViewer.tsx) - Listener pane: opt-in audio, translator-bot lifecycle, status light

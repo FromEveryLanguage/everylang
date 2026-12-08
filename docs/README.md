@@ -41,7 +41,7 @@ Short, surfaced-not-comprehensive documentation. Coding agents can grep; humans 
 
 ## Design docs
 
-- [adr-001-server-owned-slide-sync.md](adr-001-server-owned-slide-sync.md) — **ADR (proposed):**
+- [adr-001-server-owned-slide-sync.md](adr-001-server-owned-slide-sync.md) — **ADR (accepted, implemented):**
   the server owns slide publishing and translation; the Proclaim service becomes a snapshot
   pusher with no Yjs dependency. Why a CRDT client shouldn't make the "spend a model call?"
   decision; one server-owned, operator-overridable source-selection policy for both the

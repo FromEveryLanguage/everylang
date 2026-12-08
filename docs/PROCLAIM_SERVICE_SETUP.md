@@ -24,6 +24,8 @@ bash install_proclaim_service.sh --server-url=https://ncf.fromeverylanguage.com
 ```
 
 That's it! The installer will:
+- ✓ Fetch the PostHog key and host from the server's public `/api/config`, so error reports
+  land in the same project without the key being managed separately
 - ✓ Generate the plist from the template with your current user, paths, and log directory
 - ✓ Create the log directory
 - ✓ Install the plist to `~/Library/LaunchAgents/`
@@ -35,10 +37,19 @@ Options:
 
 | Flag | Meaning |
 |---|---|
-| `--server-url=<url>` | The app server snapshots are POSTed to — not Y-Sweet (default `https://ncf.fromeverylanguage.com`) |
+| `--server-url=<url>` | The app server snapshots are POSTed to — not Y-Sweet. The default is in `--help`: the hostname has changed before, and the script is the one copy that can't go stale |
 | `--branch=<branch>` | Release branch to track (default `proclaim-stable`) |
 | `--write-key=<key>` | Shared key authorizing this machine's writes (see below). Omit on a reinstall to keep the installed key |
 | `--no-auto-update` | Install without the pull-on-launch update; runs whatever is checked out |
+
+### Never move the launcher or the entry point
+
+**The generated plist bakes absolute paths** for `proclaim_service_launch.sh` and
+`proclaim_service.py`, and auto-update never rewrites the plist — it only fast-forwards the
+git checkout. So moving or renaming either file breaks every installed machine on its next
+launch, and breaks it *after* the update has been pulled in, with launchd retrying a path
+that will never exist again. Those two files stay where they are unless every deployment is
+reinstalled. The modules they import are free to move.
 
 ### Write key
 
@@ -361,40 +372,3 @@ uv run proclaim_service.py
 
 This runs the service in the foreground so you can see logs directly.
 
-## Installation as macOS LaunchAgent
-
-Run `bash install_proclaim_service.sh --help` for the current flags and the default server
-URL — the deployment hostname has changed before, and the script is the only copy of it that
-can't go stale. [docs/PROCLAIM_SERVICE_SETUP.md](PROCLAIM_SERVICE_SETUP.md) has the
-worked examples.
-
-The install script:
-1. Fetches PostHog config from `{server-url}/api/config` and injects `POSTHOG_API_KEY` + `POSTHOG_HOST`
-2. Sets `SERVER_URL` from `--server-url`
-3. Generates `~/Library/LaunchAgents/org.kenarnold.proclaim-service.plist` from the template
-4. Loads the service as a LaunchAgent (auto-restarts, survives reboots)
-
-**The generated plist bakes absolute paths** for the launch wrapper and the service entry
-point, and auto-update never rewrites it — it only fast-forwards the git checkout. So moving
-or renaming `proclaim_service_launch.sh` or `proclaim_service.py` breaks every already-installed
-machine on its next launch, and breaks it *after* the update has been pulled in, with launchd
-retrying a path that will never exist again. Those two files stay where they are unless every
-deployment is reinstalled. The modules they import are free to move.
-
-## Auto-update on launch
-
-The LaunchAgent runs [proclaim_service_launch.sh](../proclaim_service_launch.sh), not `uv run`
-directly: each launch fast-forwards the checkout to the release branch (`proclaim-stable`),
-`uv sync`s if the SHA moved, then starts the service **unconditionally**. Every update step
-is best-effort and timeout-bounded, and a failed dependency sync rolls the checkout back to
-the SHA that was running — the invariant is "runs last version", never "doesn't run".
-Releasing is `git push origin main:proclaim-stable` (don't move it after Thursday); applying
-an update is restarting the service. The service sends its SHA/branch/channel with every snapshot;
-the server files it in the session doc's `status` Y.Map (key `proclaimService`), and the status view flags "update
-pending — restart the service" when the channel has moved past it. Install with
-`--no-auto-update` (or set `PROCLAIM_AUTO_UPDATE=0` in the plist) to freeze an install.
-Details in [docs/PROCLAIM_SERVICE_SETUP.md](PROCLAIM_SERVICE_SETUP.md#automatic-updates).
-
-## PostHog Config Endpoint
-
-`GET /api/config` on the Express server returns `posthogKey`/`posthogHost` — used by the install script and any other service that needs to report to the same PostHog project without separately managing the key — plus the landing page's per-deployment settings, which `SessionGate` fetches alongside the current session ([src/siteConfig.ts](../src/siteConfig.ts)).

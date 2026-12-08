@@ -41,43 +41,8 @@ editing the URL.
 
 If one of these gets used a lot, that's the case for giving it a card on the landing page.
 
-## Layout System
+## Editor mode
 
-The UI uses a **URL-based layout system** (`PagePart` in [App.tsx](../src/App.tsx) resolves each name):
-
-- Layouts are encoded in the URL path: `/sourceText|bilingual-French`
-- Format: **`|` separates columns, `,` stacks panes within a column.** On a wide screen the
-  `|` groups sit side by side (`flex-row`) and each group's `,` members stack (`flex-col`);
-  narrow screens stack the columns too. `parseLayoutString` in `App.tsx` is the definition;
-  [docs/LAYOUT_URLS.md](LAYOUT_URLS.md) has worked examples.
-- Components (the authoritative list is the `PagePart` branch chain in `App.tsx`; this is a
-  summary and can fall behind it):
-  - `sourceText` — the block editor + translation controls
-  - `translatedText-{language}` — translation only
-  - `bilingual-{language}` — original + translation
-  - `currentSlide`, `slideTranslation-{language}` — the live Proclaim slide, untranslated / translated
-  - `slideReview` — pre-service review of slide translations
-  - `listen-{bcp47Code}` — live speech translation for a listener (audio + transcript)
-  - `broadcast` — the speaker's mic/broadcast pane (editors only)
-  - `status` — the service status dashboard
-- Note the two namespaces: the text components take a display name (`French`), `listen-` takes a
-  BCP-47 code (`fr`) from the larger Gemini Live set ([listenLanguages.ts](../src/listenLanguages.ts))
-- Language selection in translated views updates the URL dynamically
-- Editor mode is triggered by `#editor` hash in URL
-- Example with Proclaim: `/translatedText-French|currentSlide` puts the translation and the current slide side by side; `/translatedText-French,currentSlide` stacks them in one column
-- Unknown names render a "Unknown component" card rather than failing the page
-
-## Editor vs Viewer Mode
-
-The app has two modes determined by URL hash (`#editor`):
-
-- **Editor mode** (`#editor`):
-  - Can edit source text
-  - Can trigger translations
-  - Has full Y-Sweet write access
-
-- **Viewer mode** (default):
-  - Read-only access to all content
-  - Receives real-time updates from editors
-  - Read-only Y-Sweet token
-  - Can use TTS (auto or manual mode)
+Appending `#editor` asks for write access: editing the source notes and triggering
+translations. It is honored only on a device with a write key ([WRITE_KEYS.md](WRITE_KEYS.md));
+without one the page loads read-only rather than failing, which is how every viewer sees it.
