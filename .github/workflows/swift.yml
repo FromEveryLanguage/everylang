@@ -1,0 +1,34 @@
+name: Swift
+
+# Its own workflow so it can be path-filtered: a workflow-level `paths` filter can't be
+# applied to one job of ci.yml, and nothing outside macos-audio-feeder/ can break it.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'macos-audio-feeder/**'
+      - '.github/workflows/swift.yml'
+  pull_request:
+    paths:
+      - 'macos-audio-feeder/**'
+      - '.github/workflows/swift.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  swift:
+    # The macOS Audio Feeder is outside the npm and uv toolchains entirely, so nothing
+    # in ci.yml touches it. Only AudioFeederCore is covered here: it's a plain SwiftPM package
+    # with no external dependencies, so this needs no xcodegen, no Xcode project, and no
+    # dependency cache. The app half (CoreAudio/LiveKit/SwiftUI) has no test target and
+    # isn't built here — see macos-audio-feeder/README.md for why the split exists.
+    #
+    # Standard macOS runners are unmetered on public repos. Keep this a standard label:
+    # the larger runners (the `-xlarge` variants) are billed even here.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: swift test
+        working-directory: macos-audio-feeder
