@@ -23,26 +23,49 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
+      - id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            spikes/feeder-app/target
+          key: feeder-spike-${{ runner.os }}-${{ hashFiles('spikes/feeder-app/Cargo.lock') }}
       - run: cargo build --release --workspace --locked
       - run: cargo test --release --locked
+      # Saved here, not at the end, so a failing scenario doesn't cost the next run the build.
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            spikes/feeder-app/target
+          key: ${{ steps.cache.outputs.cache-primary-key }}
       - name: LiveKit failure scenarios against a real server
         env:
           LIVEKIT_VERSION: 1.14.0
         run: |
           base=https://github.com/livekit/livekit/releases/download/v$LIVEKIT_VERSION
           zip=livekit_${LIVEKIT_VERSION}_windows_amd64.zip
-          mkdir lk && cd lk
-          curl -fsSLO "$base/$zip" && curl -fsSLO "$base/checksums.txt"
+          mkdir lk
+          cd lk
+          curl -fsSLO "$base/$zip"
+          curl -fsSLO "$base/checksums.txt"
           grep "$zip" checksums.txt | sha256sum -c -
-          unzip -q "$zip" && cd ..
+          # Windows' own tar reads zips; Git Bash has no unzip, and its GNU tar can't.
+          /c/Windows/System32/tar.exe -xf "$zip"
+          cd ..
+          test -f lk/livekit-server.exe
           PATH="$PWD/lk:$PATH" RUST_LOG=off ./target/release/feeder-spike abuse
           # The tray binary too: webview, tray and WebRTC linked into one .exe.
           PATH="$PWD/lk:$PATH" RUST_LOG=off ./target/release/shell-tauri.exe abuse evicted | cat
-      - run: ./target/release/feeder-spike devices || true   # runners have no sound card
+      - if: ${{ !cancelled() }}
+        run: ./target/release/feeder-spike devices || true   # runners have no sound card
       - name: Installer
+        if: ${{ !cancelled() }}
         working-directory: spikes/feeder-app/shell-tauri
         run: npx --yes @tauri-apps/cli@2 build --bundles nsis
-      - uses: actions/upload-artifact@v4
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
         with:
           name: feeder-spike-windows
           path: |
