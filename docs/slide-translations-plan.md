@@ -394,7 +394,9 @@ fix mid-service, which is noise they can't act on. What replaced it:
 
 - `SlideTranslationEntry` is `{ text, provenance }`. Only the review screen's chip reads
   `provenance` (see the library point below). `'imported'` and `'llm-agent'` went with the tier (no writer left, and an agent follow-up
-  is as much `llm` as the first draft).
+  is as much `llm` as the first draft). `'bible'` and `'creed'` went later (#181), also
+  never written: "this slide is the published wording" is recorded as *which* text, by id
+  in `src/textSources.ts`, because a credit has to name the version and a provenance can't.
 - `resolveSlideTranslation` returns the first entry along the fallback chain. A Creole
   viewer with no Creole text now sees the French one whatever produced it; before, an
   unreviewed French text was withheld and the slide read "(not translated)".
