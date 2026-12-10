@@ -273,7 +273,7 @@ export function BroadcastControl() {
           className="px-4 py-2 rounded-full bg-red-500 text-white hover:bg-red-600 disabled:opacity-60 shadow"
           onClick={() => void start()}
         >
-          {connecting ? s.connecting : `🎙️ ${s.startBroadcast}`}
+          {connecting ? s.connecting : s.startBroadcast}
         </button>
       </div>
     );

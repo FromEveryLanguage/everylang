@@ -28,9 +28,6 @@ export interface AppStrings {
 
   // TTS
   autoSpeak: string;
-  tapToSpeak: string;
-  disableAutoTTS: string;
-  enableAutoTTS: string;
   ttsError: string;
 
   // Bilingual viewer
@@ -46,7 +43,9 @@ export interface AppStrings {
   // Slide viewer
   noSlides: string;
   waitingForProclaim: string;
-  isProclaimRunning: string;
+  // What a viewer sees before the first slide. Says nothing about Proclaim: a listener
+  // can't act on that, and /status already reports it to the people who can.
+  slidesWillAppear: string;
   previous: string;
   next: string;
   untitledPresentation: string;
@@ -95,6 +94,7 @@ export interface AppStrings {
   sessionResolving: string;
   sessionUnreachableTitle: string;
   sessionUnreachableBody: string;
+  sessionUnreachableEditorHint: string;
   statusSessionTitle: string;
   statusSessionDescription: string;
   statusSessionSourcePin: string;
@@ -228,10 +228,7 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     layoutEverything: 'Everything',
     decreaseFontSize: 'Decrease font size',
     increaseFontSize: 'Increase font size',
-    autoSpeak: '⏸️ Auto-Speak',
-    tapToSpeak: '▶️ Tap to Speak',
-    disableAutoTTS: 'Disable auto text-to-speech',
-    enableAutoTTS: 'Enable auto text-to-speech',
+    autoSpeak: 'Auto-speak',
     ttsError: 'Error: ',
     noContent: 'No content yet',
     notTranslated: '(not translated)',
@@ -260,7 +257,7 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     micLevel: 'Mic level',
     noSlides: 'No slides available',
     waitingForProclaim: 'Waiting for Proclaim data...',
-    isProclaimRunning: 'Is the Proclaim service running?',
+    slidesWillAppear: 'Slides will appear here.',
     previous: 'Previous',
     next: 'Next',
     untitledPresentation: 'Untitled Presentation',
@@ -280,8 +277,9 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     downloadSession: 'Download session',
     sessionResolving: 'Finding the current session…',
     sessionUnreachableTitle: 'Can’t reach the server',
-    sessionUnreachableBody:
-      'The server decides which session is live, so there is nothing to show until it answers. Check the connection and retry, or put ?doc=doc-YYYY-MM-DD in the address to pick a session yourself.',
+    sessionUnreachableBody: 'Check your connection and try again.',
+    sessionUnreachableEditorHint:
+      'To pick a session yourself, put ?doc=doc-YYYY-MM-DD in the address.',
     statusSessionTitle: 'Current session',
     statusSessionDescription:
       'Every screen and every service reads this. Pin a document to override what the server would otherwise choose; the pin lapses on its own by the next morning.',
@@ -397,10 +395,7 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     layoutEverything: 'Tout',
     decreaseFontSize: 'Diminuer la taille du texte',
     increaseFontSize: 'Augmenter la taille du texte',
-    autoSpeak: '\u23f8\ufe0f Parole auto',
-    tapToSpeak: '\u25b6\ufe0f Appuyer pour parler',
-    disableAutoTTS: 'D\u00e9sactiver la synth\u00e8se vocale automatique',
-    enableAutoTTS: 'Activer la synth\u00e8se vocale automatique',
+    autoSpeak: 'Parole auto',
     ttsError: 'Erreur\u00a0: ',
     noContent: 'Aucun contenu pour l\u2019instant',
     notTranslated: '(non traduit)',
@@ -429,7 +424,7 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     micLevel: 'Niveau du micro',
     noSlides: 'Aucune diapositive disponible',
     waitingForProclaim: 'En attente des donn\u00e9es Proclaim\u2026',
-    isProclaimRunning: 'Le service Proclaim est-il actif\u00a0?',
+    slidesWillAppear: 'Les diapositives s’afficheront ici.',
     previous: 'Pr\u00e9c\u00e9dent',
     next: 'Suivant',
     untitledPresentation: 'Pr\u00e9sentation sans titre',
@@ -449,8 +444,9 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     downloadSession: 'Télécharger la session',
     sessionResolving: 'Recherche de la session en cours…',
     sessionUnreachableTitle: 'Serveur injoignable',
-    sessionUnreachableBody:
-      'C’est le serveur qui décide quelle session est en direct : rien ne peut s’afficher tant qu’il n’a pas répondu. Vérifiez la connexion et réessayez, ou ajoutez ?doc=doc-AAAA-MM-JJ à l’adresse pour choisir vous-même une session.',
+    sessionUnreachableBody: 'Vérifiez votre connexion et réessayez.',
+    sessionUnreachableEditorHint:
+      'Pour choisir vous-même une session, ajoutez ?doc=doc-AAAA-MM-JJ à l’adresse.',
     statusSessionTitle: 'Session en cours',
     statusSessionDescription:
       'Tous les écrans et tous les services lisent cette valeur. Épinglez un document pour remplacer le choix du serveur ; l’épingle expire d’elle-même le lendemain matin.',
@@ -566,10 +562,7 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     layoutEverything: 'Todo',
     decreaseFontSize: 'Disminuir tama\u00f1o de fuente',
     increaseFontSize: 'Aumentar tama\u00f1o de fuente',
-    autoSpeak: '\u23f8\ufe0f Habla autom\u00e1tica',
-    tapToSpeak: '\u25b6\ufe0f Toca para hablar',
-    disableAutoTTS: 'Desactivar texto a voz autom\u00e1tico',
-    enableAutoTTS: 'Activar texto a voz autom\u00e1tico',
+    autoSpeak: 'Habla autom\u00e1tica',
     ttsError: 'Error: ',
     noContent: 'Sin contenido a\u00fan',
     notTranslated: '(no traducido)',
@@ -598,7 +591,7 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     micLevel: 'Nivel del micrófono',
     noSlides: 'No hay diapositivas disponibles',
     waitingForProclaim: 'Esperando datos de Proclaim\u2026',
-    isProclaimRunning: '\u00bfEst\u00e1 ejecut\u00e1ndose el servicio Proclaim?',
+    slidesWillAppear: 'Las diapositivas aparecerán aquí.',
     previous: 'Anterior',
     next: 'Siguiente',
     untitledPresentation: 'Presentaci\u00f3n sin t\u00edtulo',
@@ -618,8 +611,9 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     downloadSession: 'Descargar sesión',
     sessionResolving: 'Buscando la sesión actual…',
     sessionUnreachableTitle: 'No se puede conectar con el servidor',
-    sessionUnreachableBody:
-      'El servidor decide qué sesión está en directo, así que no hay nada que mostrar hasta que responda. Revise la conexión y vuelva a intentarlo, o añada ?doc=doc-AAAA-MM-DD a la dirección para elegir una sesión usted mismo.',
+    sessionUnreachableBody: 'Revise su conexión y vuelva a intentarlo.',
+    sessionUnreachableEditorHint:
+      'Para elegir una sesión usted mismo, añada ?doc=doc-AAAA-MM-DD a la dirección.',
     statusSessionTitle: 'Sesión actual',
     statusSessionDescription:
       'Todas las pantallas y todos los servicios leen esto. Fije un documento para anular lo que elegiría el servidor; la fijación caduca sola a la mañana siguiente.',
@@ -735,10 +729,7 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     layoutEverything: 'Tout bagay',
     decreaseFontSize: 'Diminye gw\u00f2s\u00e8 l\u00e8t',
     increaseFontSize: 'Ogmante gw\u00f2s\u00e8 l\u00e8t',
-    autoSpeak: '\u23f8\ufe0f Pale otomatik',
-    tapToSpeak: '\u25b6\ufe0f Peze pou pale',
-    disableAutoTTS: 'Dezaktive t\u00e8ks-an-vwa otomatik',
-    enableAutoTTS: 'Aktive t\u00e8ks-an-vwa otomatik',
+    autoSpeak: 'Pale otomatik',
     ttsError: 'Er\u00e8\u00a0: ',
     noContent: 'Pa gen kontni pou kounye a',
     notTranslated: '(pa tradui)',
@@ -767,7 +758,7 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     micLevel: 'Nivo mikwo',
     noSlides: 'Pa gen diapozitiv disponib',
     waitingForProclaim: 'Ap tann done Proclaim\u2026',
-    isProclaimRunning: '\u00c8ske s\u00e8vis Proclaim la ap kouri?',
+    slidesWillAppear: 'Diapozitiv yo ap parèt la a.',
     previous: 'Anvan',
     next: 'Apr\u00e8',
     untitledPresentation: 'Prezantasyon San Tit',
@@ -787,8 +778,9 @@ export const strings: Record<SupportedLocale, AppStrings> = {
     downloadSession: 'Telechaje sesyon an',
     sessionResolving: 'N ap chèche sesyon an k ap dewoule kounye a…',
     sessionUnreachableTitle: 'Nou pa ka jwenn sèvè a',
-    sessionUnreachableBody:
-      'Se sèvè a ki deside ki sesyon k ap dewoule, kidonk nou pa ka montre anyen toutotan li poko reponn. Tcheke koneksyon an epi eseye ankò, oswa mete ?doc=doc-AAAA-MM-JJ nan adrès la pou w chwazi yon sesyon ou menm.',
+    sessionUnreachableBody: 'Tcheke koneksyon ou epi eseye ankò.',
+    sessionUnreachableEditorHint:
+      'Pou w chwazi yon sesyon ou menm, mete ?doc=doc-AAAA-MM-JJ nan adrès la.',
     statusSessionTitle: 'Sesyon kounye a',
     statusSessionDescription:
       'Tout ekran ak tout sèvis li sa a. Tache yon dokiman pou ranplase sa sèvè a ta chwazi; tach la ap tonbe pou kont li nan denmen maten.',

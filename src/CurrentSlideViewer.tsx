@@ -48,8 +48,7 @@ export function CurrentSlideViewerContainer() {
     return (
       <div className="flex items-center justify-center bg-gray-50 dark:bg-gray-900">
         <div className="text-gray-500 dark:text-gray-400">
-          {s.waitingForProclaim}
-          <div className="text-xs mt-2">{s.isProclaimRunning}</div>
+          {s.slidesWillAppear}
         </div>
       </div>
     );
