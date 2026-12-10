@@ -393,6 +393,27 @@ export function fillMissingTranslations(
   slides: string[],
   translations: Record<string, PerSlideTranslation[]>,
 ): void {
+  writeTranslations(doc, slides, translations, () => false);
+}
+
+/**
+ * Write a reviewer-requested re-draft into `slideTranslations`, replacing earlier drafts but
+ * never a reviewer's save (`human`): Re-translate asks for fresh drafts, not to undo review.
+ */
+export function replaceDraftTranslations(
+  doc: Y.Doc,
+  slides: string[],
+  translations: Record<string, PerSlideTranslation[]>,
+): void {
+  writeTranslations(doc, slides, translations, (existing) => existing.provenance !== 'human');
+}
+
+function writeTranslations(
+  doc: Y.Doc,
+  slides: string[],
+  translations: Record<string, PerSlideTranslation[]>,
+  replace: (existing: SlideTranslationEntry) => boolean,
+): void {
   const map = doc.getMap<SlideTranslationEntry>('slideTranslations');
   doc.transact(() => {
     for (const [language, perSlide] of Object.entries(translations)) {
@@ -400,7 +421,8 @@ export function fillMissingTranslations(
         const entry = perSlide[i];
         if (!slide.trim() || !entry) return;
         const key = slideTranslationKey(language, slide);
-        if (map.has(key)) return;
+        const existing = map.get(key);
+        if (existing && !replace(existing)) return;
         map.set(key, {
           text: entry.text ?? '',
           provenance: entry.provenance ?? 'llm',

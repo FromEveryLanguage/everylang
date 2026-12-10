@@ -46,7 +46,8 @@ import {
 import { SessionRegistry } from './sessionRegistry.ts';
 import { makeSessionRouter } from './sessionRoutes.ts';
 import { makeSlideSnapshotRouter } from './slideSnapshotRoutes.ts';
-import type { SlideTranslationLookup } from './src/slideTranslation.ts';
+import { slideTranslationKey, type SlideTranslationEntry, type SlideTranslationLookup } from './src/slideTranslation.ts';
+import { replaceDraftTranslations } from './slideSync.ts';
 import { languages as FRONTEND_LANGUAGES } from './src/translationLanguages.ts';
 import { limitFromEnv, makeRateLimit } from './rateLimit.ts';
 
@@ -894,6 +895,8 @@ app.post('/api/translateItem', requireWriteKey('/api/translateItem'), async (req
     itemId: (req.body?.itemId as string | undefined)?.trim(),
     source: 'translateItem',
   });
+  // The review screen reads drafts from the doc, like every viewer, so they go there directly.
+  replaceDraftTranslations(await slideConversations.getDoc(docId), slides, result.translations);
   return res.json({ ok: true, ...result });
 });
 
@@ -901,9 +904,10 @@ app.post('/api/translateItem', requireWriteKey('/api/translateItem'), async (req
 // own doc, so there's no GET endpoint — the writes below stream straight to watchers.
 
 // Send a follow-up message to an item's agent and resume the loop. The model may answer in
-// text and/or revise translations via set_translations; revised entries are returned for the
-// browser to write into the slideTranslations Y.Map. Conversation progress (status, agent
-// reasoning, tool calls) streams live via the slideConversations Y.Map.
+// text and/or revise translations via set_translations; revised entries are written into the
+// slideTranslations Y.Map (and returned, so the browser can drop its unsaved edits to those
+// slides). Conversation progress (status, agent reasoning, tool calls) streams live via the
+// slideConversations Y.Map.
 app.post('/api/slideConversation/message', requireWriteKey('/api/slideConversation/message'), async (req, res) => {
   const itemId = (req.body?.itemId as string | undefined)?.trim();
   const text = (req.body?.text as string | undefined)?.trim();
@@ -952,13 +956,23 @@ app.post('/api/slideConversation/message', requireWriteKey('/api/slideConversati
     conversation.usage = mergeUsage(conversation.usage ?? emptyUsage(), result.usage);
     writeConversation(conversationsMap, conversation);
 
-    // Flatten revised translations for the browser to apply.
+    // A revision the reviewer asked for replaces whatever the slide had, saves included.
     const updatedTranslations: Array<{ language: string; sourceText: string; text: string; note?: string }> = [];
-    for (const [language, blocks] of Object.entries(result.translations)) {
-      for (const block of blocks) {
-        updatedTranslations.push({ language, sourceText: block.sourceText, text: block.translatedText, note: block.note });
+    const doc = await slideConversations.getDoc(docId);
+    const translationsMap = doc.getMap<SlideTranslationEntry>('slideTranslations');
+    doc.transact(() => {
+      for (const [language, blocks] of Object.entries(result.translations)) {
+        for (const block of blocks) {
+          const update = { language, sourceText: block.sourceText, text: block.translatedText, note: block.note };
+          updatedTranslations.push(update);
+          translationsMap.set(slideTranslationKey(language, update.sourceText), {
+            text: update.text,
+            provenance: 'llm',
+            ...(update.note && { note: update.note }),
+          });
+        }
       }
-    }
+    });
     return res.json({ ok: true, conversation, updatedTranslations });
   } catch (err) {
     setStatusIn(conversationsMap, itemId, 'error');
