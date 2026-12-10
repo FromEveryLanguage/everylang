@@ -58,6 +58,11 @@ jobs:
           PATH="$PWD/lk:$PATH" RUST_LOG=off ./target/release/feeder-spike abuse
           # The tray binary too: webview, tray and WebRTC linked into one .exe.
           PATH="$PWD/lk:$PATH" RUST_LOG=off ./target/release/shell-tauri.exe abuse evicted | cat
+      - name: If that failed, one scenario with everything logged
+        if: ${{ failure() }}
+        run: |
+          PATH="$PWD/lk:$PATH" LK_SERVER_LOG=debug RUST_LOG=livekit=debug,libwebrtc=info \
+            ./target/release/feeder-spike abuse evicted 2>&1 | grep -iE "candidate|ice|bind|listen|port|fail|error|===|=>|publisher" | head -300 || true
       - if: ${{ !cancelled() }}
         run: ./target/release/feeder-spike devices || true   # runners have no sound card
       - name: Installer

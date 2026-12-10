@@ -41,9 +41,20 @@ fn token(room: &str, identity: &str, ttl: Duration) -> Result<String> {
 }
 
 async fn start_server() -> Result<Child> {
+    // Media address. Elsewhere loopback works and keeps the test server off the network. On
+    // Windows it can't: the client doesn't gather loopback candidates, and a socket bound to a
+    // real address can't reach 127.0.0.1. So use this machine's own address there.
+    let (ip, rtc) = if cfg!(windows) {
+        let probe = std::net::UdpSocket::bind("0.0.0.0:0")?;
+        probe.connect("192.0.2.1:9")?; // sends nothing; just asks which address would be used
+        (probe.local_addr()?.ip().to_string(), "")
+    } else {
+        ("127.0.0.1".into(), "  enable_loopback_candidate: true\n  interfaces:\n    includes: ['lo0', 'lo']\n")
+    };
+    let bind = if ip == "127.0.0.1" { "['127.0.0.1']".into() } else { format!("['127.0.0.1', '{ip}']") };
     let config = format!(
-        "port: {PORT}\nbind_addresses: ['127.0.0.1']\nrtc:\n  tcp_port: {}\n  udp_port: {}\n  node_ip: 127.0.0.1\n  use_external_ip: false\n  interfaces:\n    includes: ['lo0', 'lo']\n  enable_loopback_candidate: true\nkeys:\n  {KEY}: {SECRET}\nlogging:\n  level: warn\n",
-        PORT + 1, PORT + 2);
+        "port: {PORT}\nbind_addresses: {bind}\nrtc:\n  tcp_port: {}\n  udp_port: {}\n  node_ip: {ip}\n  use_external_ip: false\n{rtc}keys:\n  {KEY}: {SECRET}\nlogging:\n  level: {}\n",
+        PORT + 1, PORT + 2, std::env::var("LK_SERVER_LOG").unwrap_or("warn".into()));
     let child = Command::new("livekit-server")
         .args(["--config-body", &config])
         .stdout(Stdio::null()).stderr(Stdio::inherit()).kill_on_drop(true)
