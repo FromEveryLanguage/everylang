@@ -175,8 +175,7 @@ export const translateBlock = async (provider: GeminiProvider, todo: Translation
             text: chunk.trim()
         }))
     );
-    console.log('Input document:', inputDocument);
-        
+
     const contents = [
       {
         role: 'user',
@@ -222,8 +221,6 @@ ${inputDocument}
       config,
       contents,
     });
-    console.dir(response, { depth: null });
-    console.log(response.usageMetadata);
     const jsonResponse = JSON.parse(response.text || '');
     const segments = jsonResponse.segments as Array<{ segmentId: number; translation: string }>;
     const translatedBlocks: TranslationBlockResult[] = segments.map((segment: OutputSegment) => {

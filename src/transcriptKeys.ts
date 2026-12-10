@@ -20,9 +20,17 @@ export const LIVE_TRANSCRIPT_PREFIX = 'liveTranscript-';
 /** Prefix the live-audio pipeline uses for per-language transcript Y.Array keys. */
 export const LIVE_TRANSCRIPT_SEGMENTS_PREFIX = 'liveTranscriptSegments-';
 
+/** Prefix for completed sentence translations written by the block pipeline. */
+export const LIVE_BLOCK_TRANSLATIONS_PREFIX = 'liveBlockTranslations-';
+
 /** Root-type key holding one language's transcript segments. */
 export function transcriptSegmentsKey(code: string): string {
   return `${LIVE_TRANSCRIPT_SEGMENTS_PREFIX}${code}`;
+}
+
+/** Root-type key holding block translations for one source/target language pair. */
+export function liveBlockTranslationsKey(sourceLanguage: string, targetLanguage: string): string {
+  return `${LIVE_BLOCK_TRANSLATIONS_PREFIX}${sourceLanguage}-${targetLanguage}`;
 }
 
 /**

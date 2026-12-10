@@ -71,6 +71,31 @@ describe("TranscriptSegmentLog", () => {
     expect(segments.map((s) => s.text)).toEqual(["The Lord is my shepherd."]);
   });
 
+  it("returns each punctuation-ended sentence as a block, including multiple sentences in one delta", () => {
+    const doc = new Y.Doc();
+    const log = new TranscriptSegmentLog(doc);
+
+    const finalized = log.append("en", "First. Second! Still going", T0);
+
+    expect(finalized).toEqual([
+      { index: 0, text: "First." },
+      { index: 1, text: "Second!" },
+    ]);
+    expect(readTranscriptSegments(doc, "en").map((s) => s.text)).toEqual([
+      "First.",
+      "Second!",
+      "Still going",
+    ]);
+  });
+
+  it("does not finalize a pause-split fragment without sentence punctuation", () => {
+    const doc = new Y.Doc();
+    const log = new TranscriptSegmentLog(doc);
+
+    expect(log.append("en", "Trailing thought", T0)).toEqual([]);
+    expect(log.append("en", " New thought", T0 + TRANSCRIPT_PAUSE_MS)).toEqual([]);
+  });
+
   it("opens a new segment on the delta after a sentence ends", () => {
     const segments = run([
       [0, "First one."],

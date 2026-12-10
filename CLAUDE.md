@@ -261,6 +261,9 @@ The app uses **Yjs** for real-time collaborative state management:
    - `liveTranscriptSegments-{code}` (Y.Array): live-speech utterances per language, written by
      the server-side bridge (see [src/transcriptKeys.ts](src/transcriptKeys.ts); older sessions
      have a `liveTranscript-{code}` Y.Text instead)
+   - `liveBlockTranslations-{source}-{target}` (Y.Map): completed voice sentence segment index →
+     translation, written by the block translator and displayed as source/translation pairs in
+     the target-language live view
    - `liveAudioConfig` (Y.Map): `sourceLanguage` — which of those codes is the speaker's own
      words rather than a translation ([src/liveAudioConfig.ts](src/liveAudioConfig.ts))
    - `liveAudioInputLevels` (Y.Array): once-a-minute sound-board level summaries from the
@@ -300,6 +303,13 @@ drives it). Translation is incremental: only blocks with no cache entry are sent
 
 There is no reassembly step: viewers render per block, looking each one up in the cache
 ([BilingualBlockViewer.tsx](src/BilingualBlockViewer.tsx)).
+
+Live voice input reuses `translateBlock`: `TranscriptSegmentLog` returns blocks only when streamed
+source transcription ends with sentence punctuation (a pause alone does not finalize a block),
+and the primary bridge passes each completed sentence as one block to active live-audio target
+languages. Results are stored under
+`liveBlockTranslations-{source}-{target}` and shown in the listener's live view beside the source
+sentence. The Gemini Live audio translation remains a separate path.
 
 ### Text-to-Speech (TTS) System
 

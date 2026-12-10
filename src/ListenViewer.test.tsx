@@ -42,6 +42,20 @@ vi.mock("./LiveTranscript", () => ({
   ),
 }));
 
+vi.mock("./LiveBlockTranslationTranscript", () => ({
+  LiveBlockTranslationTranscript: ({
+    sourceLanguage,
+    targetLanguage,
+  }: {
+    sourceLanguage: string;
+    targetLanguage: string;
+  }) => (
+    <div data-testid="live-block-transcript">
+      {sourceLanguage}-{targetLanguage}
+    </div>
+  ),
+}));
+
 vi.mock("./getDocId", () => ({
   getDocId: () => "doc-test",
 }));

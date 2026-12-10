@@ -22,6 +22,7 @@ import { Track } from "livekit-client";
 import { LANGUAGE_BCP47, useStrings } from "./useLocale";
 import { useSourceLanguage } from "./useSourceLanguage";
 import { LiveTranscript } from "./LiveTranscript";
+import { LiveBlockTranslationTranscript } from "./LiveBlockTranslationTranscript";
 import { getDocId } from "./getDocId";
 import { apiFetch } from "./writeKey";
 
@@ -340,7 +341,14 @@ export function ListenViewer({ language }: { language: string }) {
     <div className="flex flex-col gap-2 flex-1 min-h-0 h-full">
       <div className="shrink-0">{controls}</div>
       <div className="min-h-0 flex-1 flex flex-col overflow-hidden">
-        <LiveTranscript langCode={langCode} />
+        {translatorLanguage ? (
+          <LiveBlockTranslationTranscript
+            sourceLanguage={sourceLanguage}
+            targetLanguage={langCode}
+          />
+        ) : (
+          <LiveTranscript langCode={langCode} />
+        )}
       </div>
     </div>
   );
