@@ -106,6 +106,9 @@ export interface ProposalResult {
   session: CurrentSession;
 }
 
+/** Told when the current session's doc changes; see {@link SessionRegistry.onChange}. */
+export type SessionChangeListener = (previous: CurrentSession, next: CurrentSession) => void;
+
 export class SessionRegistry {
   private filePath: string;
   private timeZone: string | undefined;
@@ -113,6 +116,8 @@ export class SessionRegistry {
   private proposal: StoredEntry | null = null;
   private writers = new Map<string, WriterSighting>();
   private writeChain: Promise<void> = Promise.resolve();
+  private changeListener: SessionChangeListener | null = null;
+  private lastSeen: CurrentSession | null = null;
 
   /**
    * @param timeZone IANA zone the congregation keeps (`SESSION_TIMEZONE`). Omit for the
@@ -148,10 +153,33 @@ export class SessionRegistry {
     }
   }
 
+  /**
+   * Be told whenever the answer to {@link current} names a different doc than it last did.
+   *
+   * Only some changes are an event anyone performs — a pin, an accepted proposal. The rest
+   * just *happen*: a pin lapses at 4am, a proposal expires, the date rolls over. Those have
+   * no request to hang a log line on, so the boot line said one doc and nothing ever said
+   * the next. This hook fires on any of them, the first time the new answer is computed;
+   * the caller is expected to ask on a timer as well, so a lapse at 4am is reported at 4am
+   * rather than at the first page load after it. The first answer is the baseline, not a
+   * change.
+   */
+  onChange(listener: SessionChangeListener | null): void {
+    this.changeListener = listener;
+  }
+
   // -- reading ---------------------------------------------------------------
 
   /** The current session: pin, else proposal, else the date. Expired entries are skipped. */
   current(now: Date = new Date()): CurrentSession {
+    const session = this.compute(now);
+    const previous = this.lastSeen;
+    this.lastSeen = session;
+    if (previous && previous.docId !== session.docId) this.changeListener?.(previous, session);
+    return session;
+  }
+
+  private compute(now: Date): CurrentSession {
     const live = this.liveEntry(now);
     if (!live) {
       return {
@@ -284,6 +312,25 @@ export class SessionRegistry {
     })
     return writePromise;
   }
+}
+
+/**
+ * One log line for a change of current session, e.g.
+ * `doc-2026-08-30 (pin by status-page) -> doc-2026-08-31 (date); the pin expired`.
+ */
+export function describeSessionChange(
+  previous: CurrentSession,
+  next: CurrentSession,
+  now: Date = new Date(),
+): string {
+  const label = (s: CurrentSession) =>
+    s.source === 'date' ? `${s.docId} (date)` : `${s.docId} (${s.source} by ${s.setBy})`;
+  const lapsed =
+    previous.expiresAt !== null && now.getTime() >= Date.parse(previous.expiresAt)
+      ? `; the ${previous.source} expired`
+      : '';
+  const until = next.expiresAt ? `, until ${next.expiresAt}` : '';
+  return `current session changed: ${label(previous)} -> ${label(next)}${until}${lapsed}`;
 }
 
 /** Narrow one persisted entry, dropping anything malformed rather than trusting the file. */
