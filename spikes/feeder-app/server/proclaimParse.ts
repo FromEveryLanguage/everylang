@@ -77,14 +77,18 @@ function splitSongSection(lines: string[]): string[] {
   return slides;
 }
 
-const HEADERS = [
-  'verse', 'chorus', 'pre-chorus', 'prechorus', 'pre chorus', 'bridge', 'tag', 'title',
-  'interlude', 'vamp', 'ending', 'intro', 'outro', 'breakdown', 'instrumental', 'refrain', 'misc',
-  'final', // not in proclaim_lib.py; Proclaim treats it as a section (live, 2026-12-10)
-];
+/**
+ * Proclaim's own rule for a section header (KeywordRegex in Logos.Proclaim.Common.Core.dll, 4.23):
+ * the whole line has to be a label, in English or Spanish. proclaim_lib.py instead takes any line
+ * that starts with an English one.
+ */
+const HEADER = /^((verse|verso|estrofa) *(\d\b|\b.+)?[ :]*|(bridge|puente|chorus|coro|pre-chorus|prechorus|pre chorus|pre-coro|precoro|pre coro|ending|final|outro|intro|vamp|refrain|breakdown|misc|instrumental|interlude|interludio|tag|etiqueta)(\s+\b\w*\b)?\s*:?)$/i;
+/** Names that can stand in for each other in the order, when the exact one isn't in the song. */
+const SYNONYMS = [['verse', 'verso', 'estrofa'], ['chorus', 'coro'], ['bridge', 'puente'],
+  ['pre-chorus', 'pre-coro'], ['ending', 'final'], ['interlude', 'interludio'], ['tag', 'etiqueta']];
 const ALIASES = new Map(Object.entries({
   '': 'verse', v: 'verse', c: 'chorus', p: 'pre-chorus', pc: 'pre-chorus',
-  prechorus: 'pre-chorus', 'pre chorus': 'pre-chorus', b: 'bridge', t: 'tag', e: 'ending', i: 'interlude',
+  prechorus: 'pre-chorus', 'pre chorus': 'pre-chorus', precoro: 'pre-coro', 'pre coro': 'pre-coro', b: 'bridge', t: 'tag', e: 'ending', i: 'interlude',
 }));
 
 export function sectionKey(label: string): string {
@@ -99,8 +103,7 @@ function songSections(text: string): Map<string | null, string[]> {
   const sections = new Map<string | null, string[]>();
   let key: string | null = null;
   for (const line of splitLines(text).map(strip)) {
-    const lower = line.toLowerCase();
-    if (HEADERS.some((h) => lower.startsWith(h)) || (line.startsWith('{') && line.endsWith('}'))) {
+    if (HEADER.test(line) || (line.startsWith('{') && line.endsWith('}'))) {
       key = sectionKey(line);
     } else {
       if (!sections.has(key)) sections.set(key, []);
@@ -110,13 +113,20 @@ function songSections(text: string): Map<string | null, string[]> {
   return new Map([...sections].map(([k, lines]) => [k, splitSongSection(lines)]));
 }
 
+function findSection(sections: Map<string | null, string[]>, token: string): string[] | undefined {
+  const key = sectionKey(token);
+  const [, name, number] = /^(.*) (\d+)$/.exec(key)!;
+  const others = SYNONYMS.find((g) => g.includes(name)) ?? [];
+  return sections.get(key) ?? others.map((n) => sections.get(`${n} ${number}`)).find(Boolean);
+}
+
 function inOrder(sections: Map<string | null, string[]>, order: string): string[] {
   if (strip(order) === '') return [...sections.values()].flat();
   const slides: string[] = [];
   for (const token of order.split(',').map(strip)) {
     if (token === '') continue;
     if (token.toLowerCase() === 'blank') { slides.push(''); continue; }
-    const section = sections.get(sectionKey(token));
+    const section = findSection(sections, token);
     if (section) slides.push(...section);
     // B is Bridge when the song has one; otherwise it's a blank slide.
     else if (strip(token.replace(/[0-9]+$/, '')).toLowerCase() === 'b') slides.push('');

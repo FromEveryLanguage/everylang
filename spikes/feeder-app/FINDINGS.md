@@ -30,7 +30,7 @@ publisher whether it was connected.
 
 ## Bugs this found in today's service
 
-Seen with Proclaim on air, 2026-12-10. The first two are still in the production Python code.
+Seen with Proclaim on air, 2026-12-10. The first three are still in the production Python code.
 
 - **An item added while on air gets no slides.** Proclaim makes it active but leaves it out of
   `/presentations/onair` until the show goes off air and on again (which is the workaround).
@@ -38,9 +38,13 @@ Seen with Proclaim on air, 2026-12-10. The first two are still in the production
   spike always reads the active item too. Such items still can't be translated ahead by order.
 - **Songs that mix `--` and blank lines are split wrongly.** In a song, Proclaim breaks on both;
   `split_into_slides` ignores blank lines once it sees a `--`. O Holy Night came out as 3 slides
-  instead of 14. A trailing `--` also makes an empty slide. `Final` is a section header we don't
-  list. With these fixed, all eight songs in the show have Proclaim's own slide count, and the
-  rendered slides that were checked matched. Rare: three songs change among this year's.
+  instead of 14. A trailing `--` also makes an empty slide. With this and the next point fixed, all
+  eight songs in the show have Proclaim's own slide count, and the rendered slides that were
+  checked matched. Rare: O Holy Night is the only song from this year's services it changes.
+- **Spanish section labels are not recognized** (Verso, Coro, Puente, Final and others), and
+  `split_into_song_sections` takes any line that *starts* with a label, where Proclaim needs the
+  whole line to be one. Proclaim's own pattern is in `HEADER` in `server/proclaimParse.ts`. Found
+  by a test edit that renamed a section to `Final`; no song in either database is affected today.
 - **Both parsers agreed on all of that.** Comparing with the old parser can't find a mistake they
   share. Proclaim's own slide counts can (`server/live-counts.ts`), so the server should compare
   them during a service and report a mismatch.
