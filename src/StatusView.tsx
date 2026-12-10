@@ -8,19 +8,15 @@ import { clearSessionPin, fetchSessionWriters, pinSession, type WriterSighting }
 import type { CurrentSession } from './sessionCurrent';
 import { readLiveAudioProblem } from './liveAudioStatus';
 import { InputLevels } from './InputLevels';
+import { TranslationProgress } from './TranslationProgressPanel';
 
 /**
- * Session status / admin page.
+ * Session status / admin page: what an operator opens when something already sounds
+ * wrong, plus the operator-level tools (session pin, write key, export) that shouldn't
+ * clutter the viewer-facing layouts.
  *
- * This is the skeleton for issue #72 (component heartbeats + web status view +
- * preflight canary). It intentionally ships only the structure plus one working
- * admin action — the session export — which is an operator-level tool that
- * shouldn't clutter the viewer-facing session layouts. The Health and Canary
- * sections are placeholders that #72 will fill in:
- *
- *   - Health: green/red tiles fed by each component's heartbeat in the `status`
- *     Y.Map (bridge per language, proclaim service, server, broadcaster).
- *   - Canary: a 30-second end-to-end preflight check run before a service.
+ * The Health tiles are fed by each component's entry in the `status` Y.Map (#72); only
+ * some components report yet.
  *
  * The pure component takes plain props so it's testable without Yjs; the
  * container wires it to the doc.
@@ -53,7 +49,8 @@ function readProclaimServiceStatus(entries: Record<string, unknown>): ProclaimSe
   };
 }
 
-const SECTION_CLASS = 'bg-white/80 dark:bg-gray-800/80 rounded shadow p-4 flex flex-col gap-3';
+const SECTION_SURFACE_CLASS = 'bg-white/80 dark:bg-gray-800/80 rounded shadow p-4';
+const SECTION_CLASS = `${SECTION_SURFACE_CLASS} flex flex-col gap-3`;
 const SECTION_TITLE_CLASS = 'font-semibold text-lg';
 const PLACEHOLDER_CLASS = 'text-sm text-gray-500 dark:text-gray-400';
 
@@ -157,6 +154,18 @@ export interface SessionControl {
 }
 
 /**
+ * True when the session section has something an operator must see: a pin is in force,
+ * the last pin change failed, or a writer is elsewhere or reporting a problem.
+ */
+function sessionNeedsAttention({ session, writers, error }: SessionControl): boolean {
+  return (
+    session.source === 'pin' ||
+    error !== null ||
+    writers.some((writer) => writer.docId !== session.docId || writer.problem)
+  );
+}
+
+/**
  * The operator control from #111: which doc everything is writing to, and the pin that
  * overrides it.
  *
@@ -164,15 +173,13 @@ export interface SessionControl {
  * of moving the decision to the server. It sits next to the writer list deliberately:
  * "the service is down" and "the service is writing to last week's doc" produced the
  * identical empty pane, and only one of them is fixable in the next thirty seconds.
+ *
+ * Collapsed to its one-line answer unless {@link sessionNeedsAttention}: wrong-doc writes
+ * have become rare, and on a normal day the full section was most of the page. It opens
+ * itself when the answer stops being boring.
  */
-function CurrentSessionSection({
-  session,
-  writers,
-  error,
-  busy,
-  onPin,
-  onClearPin,
-}: SessionControl) {
+function CurrentSessionSection(control: SessionControl) {
+  const { session, writers, error, busy, onPin, onClearPin } = control;
   const s = useStrings();
   const [typed, setTyped] = useState('');
   const pending = typed.trim();
@@ -184,96 +191,107 @@ function CurrentSessionSection({
   }[session.source];
 
   return (
-    <section className={SECTION_CLASS}>
-      <h2 className={SECTION_TITLE_CLASS}>{s.statusSessionTitle}</h2>
-      <p className={PLACEHOLDER_CLASS}>{s.statusSessionDescription}</p>
-
-      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
-        <code className="font-semibold">{session.docId}</code>
+    // The layout classes go on an inner div: a <details> can't be a flex container in
+    // every browser we're opened in.
+    <details open={sessionNeedsAttention(control)} className={SECTION_SURFACE_CLASS}>
+      <summary className="cursor-pointer">
+        <h2 className={`${SECTION_TITLE_CLASS} inline`}>{s.statusSessionTitle}</h2>{' '}
+        <code className="text-sm font-semibold">{session.docId}</code>{' '}
         <span className="text-xs px-1.5 py-0.5 rounded bg-gray-200 dark:bg-gray-700">
           {sourceLabel}
         </span>
-        {session.setBy && (
-          <span className={PLACEHOLDER_CLASS}>
-            {s.statusSessionSetBy} {session.setBy}
-          </span>
+      </summary>
+      <div className="flex flex-col gap-3 mt-3">
+        <p className={PLACEHOLDER_CLASS}>{s.statusSessionDescription}</p>
+
+        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
+          {session.setBy && (
+            <span className={PLACEHOLDER_CLASS}>
+              {s.statusSessionSetBy} {session.setBy}
+            </span>
+          )}
+          {session.expiresAt && (
+            <span className={PLACEHOLDER_CLASS}>
+              · {s.statusSessionLapses} {new Date(session.expiresAt).toLocaleString()}
+            </span>
+          )}
+        </div>
+
+        <form
+          className="flex flex-wrap items-center gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!pending) return;
+            onPin(pending);
+            setTyped('');
+          }}
+        >
+          <input
+            type="text"
+            value={typed}
+            onChange={(event) => setTyped(event.target.value)}
+            placeholder={s.statusSessionPlaceholder}
+            aria-label={s.statusSessionPlaceholder}
+            autoComplete="off"
+            spellCheck={false}
+            className="flex-1 min-w-40 px-2 py-1 rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm font-mono"
+          />
+          <button
+            type="submit"
+            disabled={!pending || busy}
+            className="px-3 py-1 rounded bg-blue-500 text-white hover:bg-blue-600 disabled:opacity-40 disabled:hover:bg-blue-500 text-sm"
+          >
+            {s.statusSessionPin}
+          </button>
+          {session.source === 'pin' && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onClearPin}
+              className="px-3 py-1 rounded border border-gray-300 dark:border-gray-600 text-sm disabled:opacity-40"
+            >
+              {s.statusSessionClearPin}
+            </button>
+          )}
+        </form>
+        {error && (
+          <p className="text-sm text-red-600 dark:text-red-400">
+            {s.statusSessionFailed}: {error}
+          </p>
         )}
-        {session.expiresAt && (
-          <span className={PLACEHOLDER_CLASS}>
-            · {s.statusSessionLapses} {new Date(session.expiresAt).toLocaleString()}
-          </span>
+
+        <h3 className="text-sm font-semibold mt-1">{s.statusWritersTitle}</h3>
+        {writers.length === 0 ? (
+          <p className={PLACEHOLDER_CLASS}>{s.statusWritersEmpty}</p>
+        ) : (
+          <ul className="flex flex-col gap-1 text-sm">
+            {writers.map((writer) => {
+              const elsewhere = writer.docId !== session.docId;
+              return (
+                <li key={`${writer.writer} ${writer.docId}`} className="flex flex-wrap items-baseline gap-2">
+                  <span className={`inline-block w-2.5 h-2.5 rounded-full ${elsewhere ? 'bg-amber-500' : 'bg-green-500'}`} />
+                  <span>{writer.writer}</span>
+                  <code className="text-xs text-gray-500 dark:text-gray-400">{writer.docId}</code>
+                  {writer.standby && (
+                    <span className="text-xs text-gray-500 dark:text-gray-400">{s.statusWritersStandby}</span>
+                  )}
+                  {elsewhere && (
+                    <span className="text-xs text-amber-700 dark:text-amber-400">
+                      {s.statusWritersElsewhere}
+                    </span>
+                  )}
+                  {writer.problem && (
+                    <span className="basis-full pl-4 text-xs text-red-600 dark:text-red-400">
+                      {writer.problem}
+                    </span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
         )}
       </div>
-
-      <form
-        className="flex flex-wrap items-center gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!pending) return;
-          onPin(pending);
-          setTyped('');
-        }}
-      >
-        <input
-          type="text"
-          value={typed}
-          onChange={(event) => setTyped(event.target.value)}
-          placeholder={s.statusSessionPlaceholder}
-          aria-label={s.statusSessionPlaceholder}
-          autoComplete="off"
-          spellCheck={false}
-          className="flex-1 min-w-40 px-2 py-1 rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm font-mono"
-        />
-        <button
-          type="submit"
-          disabled={!pending || busy}
-          className="px-3 py-1 rounded bg-blue-500 text-white hover:bg-blue-600 disabled:opacity-40 disabled:hover:bg-blue-500 text-sm"
-        >
-          {s.statusSessionPin}
-        </button>
-        {session.source === 'pin' && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onClearPin}
-            className="px-3 py-1 rounded border border-gray-300 dark:border-gray-600 text-sm disabled:opacity-40"
-          >
-            {s.statusSessionClearPin}
-          </button>
-        )}
-      </form>
-      {error && (
-        <p className="text-sm text-red-600 dark:text-red-400">
-          {s.statusSessionFailed}: {error}
-        </p>
-      )}
-
-      <h3 className="text-sm font-semibold mt-1">{s.statusWritersTitle}</h3>
-      {writers.length === 0 ? (
-        <p className={PLACEHOLDER_CLASS}>{s.statusWritersEmpty}</p>
-      ) : (
-        <ul className="flex flex-col gap-1 text-sm">
-          {writers.map((writer) => {
-            const elsewhere = writer.docId !== session.docId;
-            return (
-              <li key={`${writer.writer} ${writer.docId}`} className="flex flex-wrap items-baseline gap-2">
-                <span className={`inline-block w-2.5 h-2.5 rounded-full ${elsewhere ? 'bg-amber-500' : 'bg-green-500'}`} />
-                <span>{writer.writer}</span>
-                <code className="text-xs text-gray-500 dark:text-gray-400">{writer.docId}</code>
-                {writer.standby && (
-                  <span className="text-xs text-gray-500 dark:text-gray-400">{s.statusWritersStandby}</span>
-                )}
-                {elsewhere && (
-                  <span className="text-xs text-amber-700 dark:text-amber-400">
-                    {s.statusWritersElsewhere}
-                  </span>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </section>
+    </details>
   );
 }
 
@@ -281,8 +299,8 @@ export interface StatusViewProps {
   /** The session's doc id (drives the export link). */
   docId: string;
   /**
-   * Raw entries from the `status` Y.Map (#72), keyed by component id. Empty until
-   * components start heartbeating; the skeleton only reports the count for now.
+   * Raw entries from the `status` Y.Map (#72), keyed by component id. Each tile reads
+   * the entry it knows; anything else is ignored.
    */
   statusEntries: Record<string, unknown>;
   /**
@@ -292,6 +310,8 @@ export interface StatusViewProps {
   liveTranscripts?: ReactNode;
   /** The sound board's input level chart (InputLevels.tsx); a slot for the same reason. */
   inputLevels?: ReactNode;
+  /** Translate-ahead's progress through the show (TranslationProgressPanel.tsx); a slot likewise. */
+  slideTranslation?: ReactNode;
   /** This device's stored write key, or null when it has none. */
   writeKey?: string | null;
   /**
@@ -311,13 +331,13 @@ export function StatusView({
   statusEntries,
   liveTranscripts,
   inputLevels,
+  slideTranslation,
   writeKey = null,
   onWriteKeyChange,
   sessionControl,
 }: StatusViewProps) {
   const s = useStrings();
   const exportHref = `/api/session/export?doc=${encodeURIComponent(docId)}`;
-  const reportingCount = Object.keys(statusEntries).length;
   const proclaim = readProclaimServiceStatus(statusEntries);
   const liveAudioProblem = readLiveAudioProblem(statusEntries);
 
@@ -332,10 +352,6 @@ export function StatusView({
           <h1 className="text-2xl font-bold">{s.statusTitle}</h1>
           <code className="text-xs text-gray-500 dark:text-gray-400">{docId}</code>
         </header>
-
-        {/* Which session everything is writing to (#111). First, because every other
-            tile on this page is meaningless if the answer is the wrong doc. */}
-        {sessionControl && <CurrentSessionSection {...sessionControl} />}
 
         {/* Health — placeholder tiles until #72 wires component heartbeats. */}
         <section className={sectionClass}>
@@ -395,11 +411,15 @@ export function StatusView({
               );
             })}
           </div>
-          <p className={placeholderClass}>
-            {s.statusHealthPlaceholder}
-            {reportingCount > 0 ? ` (${reportingCount})` : ''}
-          </p>
         </section>
+
+        {/* Whether translate-ahead is keeping up with what Proclaim is feeding. */}
+        {slideTranslation && (
+          <section className={sectionClass}>
+            <h2 className={sectionTitleClass}>{s.statusSlidesTitle}</h2>
+            {slideTranslation}
+          </section>
+        )}
 
         {/* Live transcripts — real end-to-end liveness, read from the transcript Y.Texts. */}
         <section className={sectionClass}>
@@ -417,16 +437,14 @@ export function StatusView({
           </section>
         )}
 
+        {/* Which session everything is writing to (#111). Collapsed unless something
+            is off; see CurrentSessionSection. */}
+        {sessionControl && <CurrentSessionSection {...sessionControl} />}
+
         {/* This device's write key — provisioning and rotation, off the viewer screens. */}
         {onWriteKeyChange && (
           <WriteKeySection writeKey={writeKey} onWriteKeyChange={onWriteKeyChange} />
         )}
-
-        {/* Preflight canary — placeholder until #72. */}
-        <section className={sectionClass}>
-          <h2 className={sectionTitleClass}>{s.statusCanaryTitle}</h2>
-          <p className={placeholderClass}>{s.statusCanaryPlaceholder}</p>
-        </section>
 
         {/* Session export — the one working admin action, moved off the viewer screens. */}
         <section className={sectionClass}>
@@ -534,6 +552,7 @@ export function StatusViewContainer() {
       statusEntries={statusEntries}
       liveTranscripts={<TranscriptHealth />}
       inputLevels={<InputLevels />}
+      slideTranslation={<TranslationProgress />}
       writeKey={writeKey}
       onWriteKeyChange={(key) => {
         setWriteKey(key);

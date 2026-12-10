@@ -21,11 +21,18 @@ The service reads Proclaim; the server does everything else
      transaction through its own synced doc connection
    - Translates the active item, then upcoming ones, into `slideTranslations` (filling
      missing keys only, never overwriting; each item's content once)
+   - Files the sender's version report under `status.proclaimService`, for `/status`
 
 3. **React Components** (`CurrentSlideViewer.tsx`)
    - **Container**: Reads from Yjs and extracts presentation data
    - **Pure component**: Displays current slide with context (prev/next slides)
    - Real-time updates via Yjs (no polling needed)
+
+Why the split: the service used to be a pycrdt Yjs client that also decided when to pay for
+a translation, by reading a replica that had not finished syncing — a rehearsal re-translated
+an item already in the doc, and two copies of the service would each have paid. A
+check-then-act decision belongs with the one process that writes the map and knows when its
+replica is current.
 
 ## Setup
 
@@ -101,7 +108,8 @@ On each poll (`PROCLAIM_POLL_INTERVAL` while on air, `PROCLAIM_POLL_INTERVAL_OFF
 When a new presentation is detected:
 - Queries Proclaim SQLite database for service item content
 - Parses rich text XML to extract slide text
-- Decodes the custom order sequence to get slides in correct order
+- Decodes the custom order sequence to get slides in correct order (song sections, Bible
+  passages); image slideshows and some slide types are skipped and show blank
 - Sends the whole snapshot to the server, which stores each changed item in
   `proclaimPresentations` and the pointer in `proclaimStatus`
 

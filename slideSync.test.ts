@@ -12,13 +12,15 @@ import {
   parseSnapshot,
   publishSnapshot,
   scanOrder,
-  storeTranslations,
+  fillMissingTranslations,
+  recordRun,
   type FeedItem,
   type FeedSnapshot,
   type TranslateItemFn,
 } from './slideSync.ts';
 import { slidesHash } from './slideConversationStore.ts';
 import { slideTranslationKey } from './src/slideTranslation.ts';
+import { readTranslateAheadReport, TRANSLATE_AHEAD_STATUS_KEY } from './src/translationProgress.ts';
 
 function item(itemId: string, slides: string[], itemKind = 'Content'): FeedItem {
   return { itemId, title: itemId.toUpperCase(), slides, itemKind, slidesHash: slidesHash(slides) };
@@ -33,6 +35,7 @@ function snap(overrides: Partial<FeedSnapshot> = {}): FeedSnapshot {
     activeItemId: 'a',
     activeSlideIndex: 1,
     seq: 1,
+    sourceError: null,
     ...overrides,
   };
 }
@@ -130,10 +133,10 @@ describe('parseSnapshot', () => {
   });
 });
 
-describe('storeTranslations', () => {
+describe('fillMissingTranslations', () => {
   it('writes content-addressed entries and skips empty slides', () => {
     const doc = new Y.Doc();
-    storeTranslations(doc, ['Hello', ' '], {
+    fillMissingTranslations(doc, ['Hello', ' '], {
       French: [{ text: 'Bonjour', provenance: 'llm' }, { text: 'x', provenance: 'llm' }],
     });
     const map = doc.getMap('slideTranslations');
@@ -143,7 +146,7 @@ describe('storeTranslations', () => {
 
   it("keeps the model's note with the text it was written for", () => {
     const doc = new Y.Doc();
-    storeTranslations(doc, ['Hello'], { French: [{ text: 'Bonjour', provenance: 'llm', note: 'Salut?' }] });
+    fillMissingTranslations(doc, ['Hello'], { French: [{ text: 'Bonjour', provenance: 'llm', note: 'Salut?' }] });
     expect(doc.getMap('slideTranslations').get(slideTranslationKey('French', 'Hello'))).toEqual({
       text: 'Bonjour',
       provenance: 'llm',
@@ -158,7 +161,7 @@ describe('storeTranslations', () => {
     const key = slideTranslationKey('French', 'Hello');
     const existing = { text: 'Salut', provenance: 'llm' };
     doc.getMap('slideTranslations').set(key, existing);
-    storeTranslations(doc, ['Hello'], { French: [{ text: 'Bonjour', provenance: 'llm' }] });
+    fillMissingTranslations(doc, ['Hello'], { French: [{ text: 'Bonjour', provenance: 'llm' }] });
     expect(doc.getMap('slideTranslations').get(key)).toEqual(existing);
   });
 });
@@ -234,6 +237,43 @@ describe('TranslateAhead', () => {
     await new TranslateAhead(doc, 'doc-x', ['French'], translate, onError).offer(snap());
     expect(onError).toHaveBeenCalledOnce();
     expect(doc.getMap('slideTranslations').has(slideTranslationKey('French', 'Three'))).toBe(true);
+  });
+});
+
+describe('TranslateAhead run record (status.translateAhead)', () => {
+  const echo: TranslateItemFn = async ({ slides }) => ({
+    French: slides.map((s) => ({ text: `fr:${s}`, provenance: 'llm' as const })),
+  });
+  const report = (doc: Y.Doc) => readTranslateAheadReport(doc.getMap('status').get(TRANSLATE_AHEAD_STATUS_KEY));
+
+  it('files each run, a failure included, with the languages', async () => {
+    const doc = new Y.Doc();
+    const translate = vi.fn<TranslateItemFn>(async (p) => (p.itemId === 'a' ? null : echo(p)));
+    await new TranslateAhead(doc, 'doc-x', ['French'], translate).offer(snap());
+    expect(report(doc)).toMatchObject({
+      languages: ['French'],
+      items: { a: { runs: 1, failures: 1, ok: false }, b: { runs: 1, failures: 0, ok: true } },
+    });
+  });
+
+  it('a thrown error counts as a failure too', async () => {
+    const doc = new Y.Doc();
+    const translate = vi.fn<TranslateItemFn>(async () => {
+      throw new Error('boom');
+    });
+    await new TranslateAhead(doc, 'doc-x', ['French'], translate).offer(snap());
+    expect(report(doc)?.items.a).toMatchObject({ runs: 1, failures: 1, ok: false });
+  });
+
+  it('counts survive a restart, and start over when the slides change', async () => {
+    const doc = new Y.Doc();
+    await new TranslateAhead(doc, 'doc-x', ['French'], async () => null).offer(snap());
+    // A new worker (a restart) on the same doc retries the failed items and adds to the counts.
+    await new TranslateAhead(doc, 'doc-x', ['French'], vi.fn(echo)).offer(snap());
+    expect(report(doc)?.items.a).toMatchObject({ runs: 2, failures: 1, ok: true });
+
+    recordRun(doc, ['French'], 'a', 'edited', true);
+    expect(report(doc)?.items.a).toMatchObject({ slidesHash: 'edited', runs: 1, failures: 0 });
   });
 });
 

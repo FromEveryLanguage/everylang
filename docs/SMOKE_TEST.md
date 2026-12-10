@@ -49,10 +49,19 @@ an incident happens that this list would not have caught, add a line.
       and `This machine is the slide source being followed` once a show goes on air — see
       [CURRENT_SESSION.md](CURRENT_SESSION.md). A `Could not send snapshot (HTTP 401 …)` line
       means the write key; anything else repeating means the server is unreachable.
+- [ ] Quit Proclaim with the service running: within ~10 s its log warns `Connection refused
+      at …`, and its row under "Who is writing where" on `/status` shows that line in red.
+      Relaunch Proclaim: the log says `Proclaim is reachable again` and the red line goes.
+      (A red line with Proclaim visibly open is the "running but not listening" case —
+      check Proclaim's remote/local API setting, or restart Proclaim.)
 - [ ] Server log shows `[write-auth] … /api/proclaim/snapshot key=<the Mac's label> → ok`.
 - [ ] Advance a slide in Proclaim; current-slide view updates on both devices within ~2 s.
 - [ ] Slide translations show for the on-air item (server log: `[slides] translated ahead: …`);
       review screen loads its conversation.
+- [ ] `/status` → "Slide translation": every item with text is counted as translated, and
+      nothing is listed beneath the summary. A listed item says what is wrong: its last run
+      failed (see the server log / PostHog), it is partly or not translated, or it was
+      translated more than once (paid twice for the same slides).
 - [ ] Restart the service mid-show: slides keep showing, and the server log shows **no**
       new `translated ahead` lines for items already translated.
 - [ ] `/status` shows the Proclaim service's SHA/branch, and no "update pending" flag
@@ -61,7 +70,9 @@ an incident happens that this list would not have caught, add a line.
 ## 3b. Current session (#111)
 
 - [ ] `/status` "Current session" names the doc this browser is on, and says where it came
-      from (pinned / proposed / today's date).
+      from (pinned / proposed / today's date). It is collapsed to that one line unless
+      something needs attention (a pin, a failed pin change, a writer elsewhere or reporting
+      a problem); click it to see the writers and the pin control.
 - [ ] "Who is writing where" lists the Proclaim service and the editor browsers, all green
       (same doc). Any amber row is a component writing somewhere else — fix that first.
 - [ ] Pin a scratch doc from `/status`, reload a viewer: it lands on the pinned doc. Clear

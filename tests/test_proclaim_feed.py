@@ -325,3 +325,49 @@ def test_reset_clears_caches():
     assert feed._awaiting == {}
     assert feed._order == []
     assert feed._session_pres_id is None
+
+
+def _raising(exc):
+    return mock.AsyncMock(side_effect=exc)
+
+
+async def test_unreachable_proclaim_is_reported_not_mistaken_for_off_air(caplog):
+    """Proclaim refusing connections (running, port not listening) must not look like a
+    quiet off-air booth: the snapshot carries why, and the log says it once at WARNING."""
+    import httpx
+
+    feed = make_feed()
+    request = httpx.Request("GET", "http://127.0.0.1:52195/onair/session")
+    feed.client.get_status = _raising(httpx.ConnectError("refused", request=request))
+
+    with caplog.at_level("INFO", logger=pf.logger.name):
+        first = await feed.poll()
+        second = await feed.poll()
+
+    assert first.on_air is False
+    assert first.source_error and "Connection refused" in first.source_error
+    assert second.source_error == first.source_error
+    warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnings) == 1  # on the change, not on every poll
+
+    # Back to merely off air (a 404 is Proclaim answering "nothing on air").
+    feed.client.get_status = mock.AsyncMock(return_value={})
+    caplog.clear()
+    with caplog.at_level("INFO", logger=pf.logger.name):
+        recovered = await feed.poll()
+    assert recovered.on_air is False
+    assert recovered.source_error is None
+    assert any("reachable again" in r.getMessage() for r in caplog.records)
+
+
+async def test_http_error_from_proclaim_is_reported():
+    import httpx
+
+    feed = make_feed()
+    request = httpx.Request("GET", "http://127.0.0.1:52195/onair/statusChanged")
+    response = httpx.Response(500, request=request)
+    feed.client.get_status = _raising(httpx.HTTPStatusError("boom", request=request, response=response))
+
+    snap = await feed.poll()
+
+    assert snap.source_error == "Proclaim answered HTTP 500 for /onair/statusChanged"

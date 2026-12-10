@@ -12,10 +12,10 @@ Mac and today has two jobs that have nothing to do with Proclaim:
 1. It is a **Yjs writer**. It gets a Y-Sweet token, opens a websocket, runs a pycrdt
    `Provider`, and writes `proclaimServiceOrder` / `proclaimPresentations` /
    `proclaimStatus` / `status.proclaimService` into the session doc
-   ([slide_sync_runtime.py](../slide_sync_runtime.py), [yjs_publisher.py](../yjs_publisher.py)).
+   ([slide_sync_runtime.py](https://github.com/FromEveryLanguage/everylang/blob/a27ffff8ef04c352e80a83b8d80147314230d903/slide_sync_runtime.py), [yjs_publisher.py](https://github.com/FromEveryLanguage/everylang/blob/a27ffff8ef04c352e80a83b8d80147314230d903/yjs_publisher.py)).
 2. It **decides when to spend a model call**. A background worker reads the doc's
    `slideTranslations` map as a cache, and on a miss calls the server's `/api/translateItem`
-   and seeds the result back into the doc ([slide_translator.py](../slide_translator.py)).
+   and seeds the result back into the doc ([slide_translator.py](https://github.com/FromEveryLanguage/everylang/blob/a27ffff8ef04c352e80a83b8d80147314230d903/slide_translator.py)).
 
 Both jobs carry the full weight of being a CRDT client on a remote machine: connection
 lifecycle (lazy connect, ping, silent-drop detection, reconnect with backoff, off-air
@@ -30,7 +30,7 @@ the server's initial sync (SYNC_STEP2) has arrived — it has no `synced` signal
 ([y-crdt/pycrdt#347](https://github.com/y-crdt/pycrdt/issues/347)) — so the translator's first
 cache lookup ran against an empty replica. The same window applies to any process restart
 mid-service (launchd, an update). A fix now exists (a `SyncedChannel` that flags the first
-STEP2, [slide_sync_runtime.py](../slide_sync_runtime.py)), and it is the *third* time this
+STEP2, [slide_sync_runtime.py](https://github.com/FromEveryLanguage/everylang/blob/a27ffff8ef04c352e80a83b8d80147314230d903/slide_sync_runtime.py)), and it is the *third* time this
 lesson has been learned in this repo: [serverDoc.ts](../serverDoc.ts) records that the two
 TypeScript server-side writers had also drifted on exactly this point.
 
@@ -254,10 +254,10 @@ destination.
 2. [ ] Server: `POST /api/proclaim/snapshot` — write key, registry resolution inline, writer
        sighting, source selection, last-snapshot timestamp per doc for `/status`.
 3. [ ] Server: port `YjsSlidePublisher` to TS against `connectServerDoc` (single transaction,
-       hash-diffed), with [test_yjs_publisher.py](../tests/test_yjs_publisher.py) as the spec.
+       hash-diffed), with [test_yjs_publisher.py](https://github.com/FromEveryLanguage/everylang/blob/a27ffff8ef04c352e80a83b8d80147314230d903/tests/test_yjs_publisher.py) as the spec.
 4. [ ] Server: port the translate-ahead worker (active item first, then upcoming; once per
        content hash; never clobber `reviewed`) in-process, consulting library → synced doc →
-       in-flight set before `translateItem`. [test_slide_translator.py](../tests/test_slide_translator.py)
+       in-flight set before `translateItem`. [test_slide_translator.py](https://github.com/FromEveryLanguage/everylang/blob/a27ffff8ef04c352e80a83b8d80147314230d903/tests/test_slide_translator.py)
        is the spec. `SLIDE_TRANSLATION_LANGUAGES` becomes a server env var.
 5. [ ] Server: drive the whole path with
        [tests/fixtures/synthetic_service.jsonl](../tests/fixtures/synthetic_service.jsonl) (the
@@ -275,6 +275,8 @@ destination.
        [ARCHITECTURE.md](ARCHITECTURE.md)'s writer table and [CLAUDE.md](../CLAUDE.md).
 
 ## Implementation notes (2026-10-05)
+
+Links above to the Python writer point at a27ffff, the last commit before it was deleted.
 
 Shipped as a straight replacement, not the one-Sunday overlap (item 8): the existing pipeline
 failed in service on 2026-10-04, so there is no known-good path to keep beside it. Done

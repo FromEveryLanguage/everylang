@@ -40,3 +40,9 @@ from a close example and change languages from there. Adding or removing a pane 
 editing the URL.
 
 If one of these gets used a lot, that's the case for giving it a card on the landing page.
+
+## Editor mode
+
+Appending `#editor` asks for write access: editing the source notes and triggering
+translations. It is honored only on a device with a write key ([WRITE_KEYS.md](WRITE_KEYS.md));
+without one the page loads read-only rather than failing, which is how every viewer sees it.

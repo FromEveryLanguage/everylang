@@ -415,7 +415,7 @@ function renderTranscript(transcript: string): string {
 
 /** Render the structured export to a single self-contained HTML document. */
 export function renderSessionHtml(data: SessionExport): string {
-  const title = data.date ? `Live Notes — ${data.date}` : `Live Notes — ${data.docId}`;
+  const title = data.date ? `From Every Language — ${data.date}` : `From Every Language — ${data.docId}`;
   const generated = new Date(data.generatedAt).toLocaleString('en-US');
 
   const notesHtml = renderNotes(data.notes, data.noteLanguages);

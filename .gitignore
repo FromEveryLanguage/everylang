@@ -24,3 +24,7 @@ presentation.json
 
 /doc-dumps
 /ysweet_data
+
+# Incident dumps, saved logs, eval output: see docs/OPERATIONS.md
+/scratch
+*~

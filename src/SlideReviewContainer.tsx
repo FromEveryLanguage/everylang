@@ -108,13 +108,17 @@ export function SlideReviewContainer() {
     for (const language of languages) {
       slideList.forEach((slide, i) => {
         const savedEntry = nextSaved[language][i];
-        if (savedEntry) {
-          nextDrafts[language][i] = savedEntry.text;
-          return;
-        }
         const cached = translationsMap.get(slideTranslationKey(language, slide)) as
           | SlideTranslationEntry
           | undefined;
+        if (savedEntry) {
+          nextDrafts[language][i] = savedEntry.text;
+          // The library keeps no notes, and translate-ahead files each song draft there
+          // (`keepDrafts`), so a library hit is often the very draft the doc holds with its
+          // note. Keep the note only then: a reviewer's save replaced the text it was about.
+          nextNotes[language][i] = cached?.text === savedEntry.text ? (cached.note ?? null) : null;
+          return;
+        }
         nextDrafts[language][i] = cached?.text ?? '';
         nextNotes[language][i] = cached?.note ?? null;
       });

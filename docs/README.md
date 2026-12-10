@@ -10,6 +10,9 @@ Short, surfaced-not-comprehensive documentation. Coding agents can grep; humans 
 
 ## Operations
 
+- [OPERATIONS.md](OPERATIONS.md) — after an incident: where production's logs are (including
+  from earlier containers), reading session docs from the host, and lining up live-audio logs
+  with transcripts.
 - [SMOKE_TEST.md](SMOKE_TEST.md) — the pre-service manual smoke-test checklist, and how PRs
   declare which sections they touch.
 - [CURRENT_SESSION.md](CURRENT_SESSION.md) — which doc everything reads and writes, and who
@@ -41,7 +44,7 @@ Short, surfaced-not-comprehensive documentation. Coding agents can grep; humans 
 
 ## Design docs
 
-- [adr-001-server-owned-slide-sync.md](adr-001-server-owned-slide-sync.md) — **ADR (proposed):**
+- [adr-001-server-owned-slide-sync.md](adr-001-server-owned-slide-sync.md) — **ADR (accepted, implemented):**
   the server owns slide publishing and translation; the Proclaim service becomes a snapshot
   pusher with no Yjs dependency. Why a CRDT client shouldn't make the "spend a model call?"
   decision; one server-owned, operator-overridable source-selection policy for both the
@@ -59,6 +62,11 @@ Short, surfaced-not-comprehensive documentation. Coding agents can grep; humans 
   [PROCLAIM_SERVICE_SETUP.md](PROCLAIM_SERVICE_SETUP.md) — Proclaim sync service.
 - [PROCLAIM_SLIDE_OCR.md](PROCLAIM_SLIDE_OCR.md) — getting exact slide text by OCRing the
   local API's rendered slide images (exploratory; not used yet).
+- [ENVIRONMENT.md](ENVIRONMENT.md) — environment variables grouped by the subsystem they turn on.
+- [TESTING.md](TESTING.md) — test layout, fakes and fixtures, the pure-component/container pattern.
+- [TRANSLATION_PIPELINE.md](TRANSLATION_PIPELINE.md) — how notes blocks get translated and cached.
+- [TTS.md](TTS.md) — text-to-speech: playback hook, playhead auto-play, race handling.
+- [BLOCK_EDITOR.md](BLOCK_EDITOR.md) — the collaborative block editor: block structure, shortcuts.
 - [DUMP_DOCS.md](DUMP_DOCS.md) — Yjs doc dumper: bulk end-state JSON extraction across every
   day's doc. Knows about fewer keys than the doc holds; `sessionExport.ts` is the reader that
   tracks it most closely.

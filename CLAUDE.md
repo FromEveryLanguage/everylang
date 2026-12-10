@@ -4,576 +4,112 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-This is a **live translation application** for presentations/talks. It provides AI-powered translation into multiple languages, displayed in configurable layouts. The system uses:
+A **live translation application** for church services and talks: sermon notes, Proclaim
+slides, and live speech, translated into several languages and shown in URL-configurable layouts.
 
-- **Real-time collaboration**: Y-Sweet/Yjs for shared state across viewers
-- **Translation**: Google Gemini for AI-powered translation
-- **Text-to-Speech**: ElevenLabs for audio playback of translations
-- **Proclaim integration**: Python service reading Proclaim and POSTing what it shows to the
-  server, which publishes the slides into Yjs and translates ahead ([ADR-001](docs/adr-001-server-owned-slide-sync.md))
-- **Frontend**: React + TypeScript + Vite + Tailwind CSS
-- **Backend**: Express server
-- **Live speech translation**: LiveKit rooms + Gemini Live ([live-audio/](live-audio/)) — a broadcaster publishes mic audio; per-language translator bots stream it through Gemini Live and publish translated audio + live transcripts
-- **macOS Audio Feeder** ([macos-audio-feeder/](macos-audio-feeder/)): a **native Swift/SwiftUI menu-bar app** — the only non-web, non-Python component in the repo. It takes one channel off the sound board and publishes it to the LiveKit room on a schedule, as an unattended alternative to the browser broadcast page. Built and tested with `swift test` / Xcode, **not** `npm test`
+- **Frontend**: React + TypeScript + Vite + Tailwind; **backend**: Express ([server.ts](server.ts))
+- **Shared state**: Y-Sweet/Yjs, one doc per service; **translation**: Gemini; **TTS**: ElevenLabs
+- **Proclaim integration**: a Python service on the Proclaim Mac POSTs what Proclaim shows; the
+  server publishes it into Yjs and translates ahead ([ADR-001](docs/adr-001-server-owned-slide-sync.md))
+- **Live speech translation** ([live-audio/](live-audio/)): LiveKit rooms + Gemini Live
+  translator bots, which publish translated audio and live transcripts
+- **macOS Audio Feeder** ([macos-audio-feeder/](macos-audio-feeder/)): a native Swift menu-bar
+  app that publishes a sound-board channel to LiveKit — see *Swift* below
 
-**Start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** for the component map (what runs where, who writes what into the shared Yjs doc). [docs/README.md](docs/README.md) is the docs index; [docs/SMOKE_TEST.md](docs/SMOKE_TEST.md) is the manual pre-service smoke checklist — PR descriptions should declare which of its sections they touch.
+**Start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** (what runs where, who writes what
+into the shared doc, key files). [docs/README.md](docs/README.md) indexes the rest.
+[docs/SMOKE_TEST.md](docs/SMOKE_TEST.md) is the pre-service checklist — PR descriptions should
+declare which of its sections they touch.
 
 ## Development Commands
 
-### Setup
 ```bash
-# Copy environment template and fill in API keys
-cp template-.env .env
+cp template-.env .env      # then fill in API keys
+npm install                # always first: build and tests fail on module resolution without it
 
-# Install dependencies
-npm install
-```
+npm run dev:server         # backend
+npm run dev                # frontend (separate terminal)
 
-Environment variables. **`template-.env` is the list**; it carries every variable with its
-comment, and a variable missing from it is a bug in the template, not something to learn from
-here. What follows is only the shape — which ones stop the server booting, and which subsystem
-each belongs to. Defaults are deliberately not repeated here: they live next to the code that
-reads them, which is where they stay correct.
-
-**Required** — the server refuses to boot without these (`getEnvOrCrash` in `server.ts`):
-`YSWEET_CONNECTION_STRING`, `GEMINI_API_KEY`, `ELEVENLABS_API_KEY`.
-
-**Optional, grouped by what they turn on:**
-
-- *Write authorization* (`WRITE_KEYS`, `WRITE_AUTH_MODE`) — shared per-device keys gating
-  editing, the microphone, and the endpoints that spend money. Reading never needs one.
-  `observe` records what it would have refused and refuses nothing; check the mode before
-  concluding a key is enforced. See [docs/WRITE_KEYS.md](docs/WRITE_KEYS.md).
-- *Live speech translation* (`LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`) — **the
-  whole live-audio subsystem is off unless all three are set**, and the `listen-*` / `broadcast`
-  panes are disabled with it. The rest of the app runs fine without them, which is why a
-  missing translator bot is so often just an unconfigured environment.
-- *Live-audio behavior* (`LIVE_AUDIO_SOURCE_LANGUAGE`, `LIVE_AUDIO_SILENCE_THRESHOLD_DBFS`,
-  `LIVE_AUDIO_PAUSE_DBFS`) —
-  the fallback spoken language when a broadcaster declares none, the dBFS voice bar for
-  the cost path (unset = no suspending at all; mind the sign, dBFS is negative, so `0` gates
-  hardest), and the pause bar that session swaps wait for. Both depend on the sound board;
-  set them from the levels `/status` charts. See [src/liveAudioConfig.ts](src/liveAudioConfig.ts) and
-  [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md).
-- *The current session* (`SESSION_TIMEZONE`, `SESSION_REGISTRY_PATH`) — the congregation's IANA
-  zone, which the server reckons session dates and the pin expiry on. A container's zone is
-  UTC, which files a Sunday-evening service under Monday (issue #111). See
-  [docs/CURRENT_SESSION.md](docs/CURRENT_SESSION.md).
-- *Cost and rate control* (`TTS_MAX_CONCURRENT`, `TTS_RATE_LIMIT_PER_MIN`,
-  `TRANSLATE_RATE_LIMIT_PER_MIN`) — the two endpoints viewers call directly and a write key
-  can't protect. Sized to stop a script, not a congregation; `0` disables. See
-  [rateLimit.ts](rateLimit.ts).
-- *Model and prompt overrides* (`GEMINI_STRONG_MODEL`, `SLIDE_TRANSLATION_CONTEXT`,
-  `SLIDE_TRANSLATION_LANGUAGES`) — the stronger model used for whole-item slide drafting, the
-  general context injected into every slide-translation prompt, and the languages the
-  Proclaim feed is translated into ahead of time. All defaulted in `server.ts`.
-- *Landing page* (`SITE_NAME`, `SITE_LANGUAGES`) — which language cards the front door
-  offers, in order; served to the client via `/api/config`. Destinations are derived from
-  capabilities in [src/siteLanguages.ts](src/siteLanguages.ts), and an unservable code stops
-  the boot. See [docs/LANDING_PAGE.md](docs/LANDING_PAGE.md).
-- *Storage paths* (`SLIDE_LIBRARY_PATH`) — the slide-translation library; defaults inside
-  the audio-cache dir so it rides the existing Docker volume.
-- *Telemetry* (`VITE_PUBLIC_POSTHOG_KEY`, `VITE_PUBLIC_POSTHOG_HOST`) — genuinely optional.
-  With no key the client is constructed with the SDK's own `disabled` switch and the server
-  logs `[telemetry] ... disabled`; nothing else changes. `POSTHOG_CLI_TOKEN` / `POSTHOG_CLI_ENV_ID`
-  / `POSTHOG_CLI_HOST` are build-time only, for sourcemap upload in the Dockerfile.
-- *Testing escape hatch* (`ALLOW_CHAOS_ENDPOINT`, `PORT`) — the chaos endpoint is refused in
-  production unless explicitly allowed.
-
-### Development
-```bash
-# Run backend server (port 8000 by default)
-npm run dev:server
-
-# Run frontend dev server (in separate terminal)
-npm run dev
-
-# OPTIONAL: Run Proclaim integration service (in separate terminal, requires Proclaim running)
-# See docs/PROCLAIM_INTEGRATION.md for full setup instructions
-uv run proclaim_service.py
-```
-
-### Testing & Building
-```bash
-# Run tests
-npm test
-
-# Run tests without ANSI color codes (useful for agents/CI)
-npm test -- --no-color
-
-# Run specific test file
-npm test -- path/to/test.ts --run
-
-# Lint code
+npm test -- --no-color                     # always --no-color from tools/agents
+npm test -- path/to/test.ts --run          # one file
 npm run lint
+npm run typecheck                          # NOT `tsc --noEmit -p .` (see below)
+npm run build && npm start                 # production build + serve
 
-# Type-check without a full production build
-npm run typecheck
-
-# Build for production (requires npm install first)
-npm run build
-
-# Start production server (serves built files)
-npm start
+docker compose build && docker compose up -d   # deploy; env from .env (compose.yaml)
 ```
 
-**Important**:
-- Always run `npm install` before building or testing, especially in fresh environments. The build will fail with module resolution errors if dependencies aren't installed.
-- When running tests via tools/agents, use `--no-color` flag to disable ANSI color codes in output.
-- The root `tsconfig.json` is a solution-style config (`files: []` + `references`), so plain `tsc --noEmit -p .` silently checks nothing. Use `npm run typecheck` (or `tsc -b`) to actually type-check.
+- **Environment variables:** `template-.env` lists every one, with comments; a variable missing
+  from it is a bug in the template. [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md) groups them by
+  subsystem.
+- The root `tsconfig.json` is solution-style (`files: []` + `references`), so plain
+  `tsc --noEmit -p .` silently checks nothing. Use `npm run typecheck` (or `tsc -b`).
 - Throwaway scripts that import project deps must live *inside* the repo (delete after):
   Node resolves `import 'express'` upward from the script's own directory, so a scratchpad
   outside the tree can't see `node_modules`. And in a `.claude/worktrees/` checkout the SPA
   catch-all's `sendFile` 404s deep links (it refuses dot-segments in the path), so probe `/`.
 
+### Python (Proclaim service)
+
+Always go through `uv run`, so the locked environment is used.
+
+```bash
+uv run proclaim_service.py                       # run it (needs Proclaim)
+uv run proclaim_service.py --record PATH.jsonl   # record the snapshot stream; --replay PATH to replay
+uv run pytest                                    # tests (config in pyproject.toml)
+uv run pytest -m slow                            # also the slow ones: run when you edit proclaim_service_launch.sh
+```
+
+**Don't move or rename `proclaim_service_launch.sh` or `proclaim_service.py`.** Installed
+LaunchAgent plists hard-code their paths and auto-update never rewrites them, so every booth
+Mac breaks on its next launch. The modules they import are free to move. Releasing is
+`git push origin main:proclaim-stable` — never after Thursday. Details:
+[docs/PROCLAIM_SERVICE_SETUP.md](docs/PROCLAIM_SERVICE_SETUP.md).
+
 ### Swift (macOS Audio Feeder)
 
-[macos-audio-feeder/](macos-audio-feeder/) is a native macOS menu-bar app. **Nothing in the
-npm or uv toolchain touches it** — searching only `*.ts`/`*.tsx`/`*.py` will miss it entirely.
+**Nothing in the npm or uv toolchain touches it** — a `*.ts`/`*.py` sweep misses it entirely.
 
 ```bash
 cd macos-audio-feeder
-swift test                 # AudioFeederCore: pure logic, fast, no Xcode needed
-xcodegen generate          # regenerate AudioFeeder.xcodeproj (source list is captured here,
-                           # so re-run after ADDING or REMOVING files)
+swift test                 # AudioFeederCore: pure logic, no Xcode needed
+xcodegen generate          # re-run after ADDING or REMOVING files (project.yml is the source of truth)
 xcodebuild -project AudioFeeder.xcodeproj -scheme AudioFeederApp build
 ```
 
-The split is deliberate: `AudioFeederCore` holds pure, dependency-free logic (schedule
-decisions, config, level metering, channel extraction, the LiveKit token contract, and the
-current-session contract — it asks the server which doc it is in, like everyone else) so it is
-covered by `swift test`; `AudioFeederApp` holds everything needing CoreAudio/LiveKit/SwiftUI.
-**Put new decision logic in the Core and test it there** — the app half has no test target.
-The `.xcodeproj` is generated from `project.yml` and not checked in; that YAML is the
-reviewable source of truth.
-
-Read [macos-audio-feeder/NOTEBOOK.md](macos-audio-feeder/NOTEBOOK.md) before touching
-packaging, entitlements, or connect/retry logic — it records failures that cost a service
-(the App Sandbox blocking WebRTC's UDP sockets, silent disconnects) and the rules they earned.
-
-### Python (Proclaim service)
-
-The Proclaim integration ([proclaim_service.py](proclaim_service.py)) is a standalone Python
-program managed with [uv](https://docs.astral.sh/uv/) (see [pyproject.toml](pyproject.toml)).
-Always invoke Python through `uv run` so the locked environment (`uv.lock`) is used.
-
-```bash
-# Run the service
-uv run proclaim_service.py
-
-# Record the live slide-feed snapshot stream for later replay (issue #70)
-uv run proclaim_service.py --record recordings/service.jsonl
-
-# Replay a recording against Y-Sweet (fresh doc-test-<epoch> unless a doc id is given)
-uv run proclaim_service.py --replay recordings/service.jsonl [--replay-speed 4]
-
-# Run the Python tests (pytest, config in [tool.pytest.ini_options])
-uv run pytest
-
-# Run a single test
-uv run pytest tests/test_snapshot_pusher.py::test_keeps_retrying_through_a_server_outage
-
-# Run the `slow` tests too (deselected by default; CI always runs them)
-uv run pytest -m slow
-```
-
-Tests live in [tests/](tests/), split to match the modules: `test_slide_feed`,
-`test_proclaim_feed`, `test_snapshot_pusher` (send on change + heartbeat, retry forever),
-`test_slide_replay` (record → JSONL → replay; the committed synthetic fixture
-[tests/fixtures/synthetic_service.jsonl](tests/fixtures/synthetic_service.jsonl) is replayed
-through the server side by `slideSnapshotRoutes.test.ts`; regenerate it with
-`uv run tests/fixtures/make_synthetic_service.py`), `test_proclaim_lib`,
-`test_service_version` (the self-reported version / "update pending" flag), and
-`test_proclaim_launcher` (the auto-update launch wrapper — marked `slow` and deselected
-from the default run: it shells out to real git and real subprocess timeouts for ~25s to
-cover a file almost no change touches, so run it with `-m slow` when you edit
-[proclaim_service_launch.sh](proclaim_service_launch.sh); CI runs it on every push).
-The shared fakes (a scripted feed, canned snapshots) live in
-[tests/helpers.py](tests/helpers.py); timing is scaled down by injecting it (constructor args)
-so loops run in milliseconds — no real Proclaim or server needed. Async tests run on the
-asyncio backend via the `anyio_backend` fixture in [tests/conftest.py](tests/conftest.py),
-which also sets `SERVER_URL` and puts the repo root on `sys.path`. The library modules are
-import-clean (no `SERVER_URL` needed to import them).
-
-### Deployment
-```bash
-# Build and run with Docker Compose
-docker compose build
-docker compose up -d
-
-# View logs
-docker compose logs -f
-
-# Stop
-docker compose down
-```
-
-**Docker Notes**:
-- Environment variables are loaded from `.env` file automatically (see `compose.yaml`)
-- Audio cache is persisted in `./audio-cache` directory
-- PostHog sourcemaps are uploaded during build if `POSTHOG_CLI_TOKEN` is provided
-
-## Architecture
-
-### Write Authorization
-
-Shared per-device keys, not user logins ([writeAuth.ts](writeAuth.ts), browser side
-[src/writeKey.ts](src/writeKey.ts), Python side [write_key.py](write_key.py)). Viewers need
-no key; a key is what buys a *writable* Y-Sweet token, the broadcaster's microphone, and the
-endpoints that spend money. Clients present it as `X-Write-Key`. Defaults to `observe` mode,
-which records every privileged request and allows it anyway. Full picture:
-[docs/WRITE_KEYS.md](docs/WRITE_KEYS.md).
-
-### The Current Session
-
-Which Y-Sweet doc everything reads and writes is a **server-owned fact**, not a formula each
-component re-derives ([sessionRegistry.ts](sessionRegistry.ts), routes in
-[sessionRoutes.ts](sessionRoutes.ts), browser side [src/getDocId.ts](src/getDocId.ts) +
-[src/SessionGate.tsx](src/SessionGate.tsx); the Proclaim service's proposal rides its snapshot
-POST, [slideSnapshotRoutes.ts](slideSnapshotRoutes.ts)).
-
-Precedence: `?doc=` / explicit `doc_id` override → an operator pin set from `/status` →
-the Proclaim service's accepted proposal → the date in `SESSION_TIMEZONE`. The service
-*proposes* what is on air and connects to whatever it is told; a show dated before today is
-refused (`stale`), which is exactly the failure in #111. Pins lapse at 4am. Nobody keeps a
-client-side copy of the date formula — an unreachable server is reported, not guessed
-around. Writer sightings (`GET /api/session/writers`, shown on `/status`) make "the service
-is down" and "the service is writing to last week's doc" look different.
-
-Full picture: [docs/CURRENT_SESSION.md](docs/CURRENT_SESSION.md).
-
-### Core Collaboration Flow
-
-The app uses **Yjs** for real-time collaborative state management:
-
-1. **Y-Sweet authentication** ([server.ts](server.ts)): Backend issues read-only or full access tokens based on editor status, gated on a write key (an unauthorized editor request is downgraded to read-only, not refused)
-2. **Shared Y.Doc** per session: Each session has a shared Yjs document, identified by the doc
-   id the server names (see *The Current Session* above); `?doc=` overrides it
-3. **Key shared data structures** (the header comment in [sessionExport.ts](sessionExport.ts) is
-   the canonical description — it has to read all of them):
-   - `sourceBlocks` (Y.Array of block Y.Maps): the notes being taken
-   - `notesTranslationCache` (Y.Map): `${language}:${content}` → translated string, so unchanged
-     text is never re-translated
-   - `proclaimPresentations` (Y.Map): itemId → `{title, itemId, slides: string[]}`
-   - `proclaimServiceOrder` (Y.Map): `order` → itemId[]
-   - `proclaimStatus` (Y.Map): current Proclaim status (itemId, slideIndex)
-   - `slideTranslations` (Y.Map): `slideTranslationKey(language, text)` → translation entry
-   - `liveTranscriptSegments-{code}` (Y.Array): live-speech utterances per language, written by
-     the server-side bridge (see [src/transcriptKeys.ts](src/transcriptKeys.ts); older sessions
-     have a `liveTranscript-{code}` Y.Text instead)
-   - `liveAudioConfig` (Y.Map): `sourceLanguage` — which of those codes is the speaker's own
-     words rather than a translation ([src/liveAudioConfig.ts](src/liveAudioConfig.ts))
-   - `liveAudioInputLevels` (Y.Array): once-a-minute sound-board level summaries from the
-     primary bridge, charted on `/status` ([src/liveAudioLevels.ts](src/liveAudioLevels.ts))
-   - `slideConversations` (Y.Map), `status` (Y.Map): the slide Q&A panel, and per-service status
-     reporting (e.g. the Proclaim service's `proclaimService` entry)
-
-   Note the two language namespaces: notes/slides use display names (`French`), live-audio
-   transcripts use BCP-47 codes (`fr`).
-
-   **English is not privileged in the live-audio path.** The spoken language is a per-session
-   value: the broadcaster declares it in the broadcast pane, which writes it to
-   `liveAudioConfig` *and* onto their LiveKit token as the `speaks` attribute (the supervisor
-   decides from room presence and can't wait on a doc sync; the doc copy is what viewers and
-   exports read later). Everything that depends on the spoken language follows it — which code the
-   input transcript is filed under, what "Original" means in the listen picker, which language
-   the always-on bridge translates into (`primaryTargetLanguage`), and which transcript an
-   export marks as the source.
-
-### Translation Pipeline
-
-The unit of translation is a **block**, not a line of markdown — everything in
-[translationUtils.ts](src/translationUtils.ts) takes `TranslationBlock[]` (`type`, `level`,
-`content`), and `fetchAndCacheTranslations` is the entry point ([useTranslationManager.ts](src/useTranslationManager.ts)
-drives it). Translation is incremental: only blocks with no cache entry are sent.
-
-1. **Cache lookup** (`buildBlockTranslationRequests`): empty blocks are
-   dropped, and each block's *trimmed* content is looked up under `${language}:${content}`
-2. **Context provision**: a few already-translated blocks before each untranslated run are marked
-   as context and sent along, rendered back to markdown (`blockToMarkdownLine`) so the model sees
-   the heading/bullet structure
-3. **Grouping** (`findContiguousBlocks`): contiguous runs become one `TranslationTodo` per request
-4. **Batch translation**: `POST /api/requestTranslatedBlocks` ([server.ts](server.ts)) runs the
-   batches through Gemini
-5. **Cache update** (`updateTranslationCache`): results are written into the shared
-   `notesTranslationCache` Y.Map, so every viewer gets them without re-asking
-
-There is no reassembly step: viewers render per block, looking each one up in the cache
-([BilingualBlockViewer.tsx](src/BilingualBlockViewer.tsx)).
-
-### Text-to-Speech (TTS) System
-
-The TTS system provides both manual and automatic text-to-speech playback with a clean separation of concerns:
-
-#### Architecture
-
-The TTS system uses a two-layer architecture that separates "how to speak" from "what to read":
-
-**Layer 1: Low-level audio playback** ([useTTS.ts](src/useTTS.ts))
-- Simple hook that manages audio fetching and playback lifecycle
-- Handles race conditions (cancel, superseded requests)
-- Provides callbacks for completion and errors
-- No knowledge of which line to play next - just plays what it's told
-
-**Layer 2: Playback logic** ([BilingualBlockViewer.tsx](src/BilingualBlockViewer.tsx))
-- Decides which lines to play and when
-- Manages playhead cursor and auto-play mode
-- Responds to user interactions (clicks, auto-mode toggle)
-- Pure component (accepts `blocks[]` + `translations`), Yjs integration in
-  [BilingualBlockViewerContainer.tsx](src/BilingualBlockViewerContainer.tsx)
-
-**Backend** ([server.ts](server.ts))
-- ElevenLabs API integration
-- Audio file caching in `/audio-cache` (MD5 hash keys)
-- Concurrency limiting (`TTS_MAX_CONCURRENT`)
-- Exponential backoff on rate limit errors (429)
-- In-flight request deduplication
-
-#### Playhead-Based Auto-Play
-
-The auto-play system uses a simple **playhead cursor** approach:
-
-**State**:
-- `playhead`: Index of last line that finished playing (starts at -1)
-- `autoSpeakEnabled`: Whether auto-play mode is active
-- `tts.status`: Current playback status (idle | loading | playing | error)
-
-**Logic**:
-1. When auto-play is enabled and TTS is idle:
-   - Play `lines[playhead + 1]` if it exists
-2. When a line finishes playing:
-   - Update playhead to that line's index
-   - Trigger step 1 again (via useEffect)
-
-**Example**: Starting with 5 lines and playhead = -1:
-- Auto-mode enabled → plays line 0
-- Line 0 finishes → playhead = 0 → plays line 1
-- Line 1 finishes → playhead = 1 → plays line 2
-- User adds 2 more lines (now 7 total)
-- Line 2 finishes → playhead = 2 → plays line 3
-- Continues sequentially through all lines
-
-#### Dual Modes
-
-**Manual mode** (default):
-- Click any line to speak it
-- Click again to cancel
-- Playhead still advances when lines finish (for potential auto-mode switch)
-
-**Auto mode**:
-- Toggle with "Auto-Speak" button
-- Automatically plays from playhead + 1
-- Stops when disabled (can resume later from same position)
-- No complex catchup logic - just plays sequentially
-
-#### Race Condition Handling
-
-The `useTTS` hook carefully prevents race conditions:
-
-```typescript
-// Each request is tracked with an identity object
-const request = { text, language };
-currentRequestRef.current = request;
-
-// Event listeners check if request is still current
-audio.addEventListener('ended', () => {
-  if (currentRequestRef.current === request) {
-    // Only call callback if not cancelled/superseded
-    onFinished(text);
-  }
-});
-```
-
-This ensures:
-- Callbacks don't fire after `cancel()`
-- Callbacks don't fire when a new `speak()` supersedes the request
-- Clean state even after errors or rapid interactions
-
-### Block-Based Editor
-
-The app includes a **block-based collaborative editor** ([BlockEditor.tsx](src/BlockEditor.tsx)) for managing the source text for the outline:
-
-#### Architecture
-- **Yjs-backed blocks**: Each block stored as `Y.Map` in a `Y.Array`
-- **Fractional indexing**: Blocks use fractional-index positions for stable ordering
-- **Auto-sizing textareas**: Textareas grow/shrink to fit content
-- **Parent-child structure**: `BlockEditor` manages state, `BlockItem` components handle individual blocks
-
-#### Block Structure
-Blocks live in the `sourceBlocks` Y.Array. Each is a `Y.Map` with ([blockTypes.ts](src/blockTypes.ts)):
-- `id`: UUID for stable identity
-- `type`: 'heading' | 'bullet' (only two — there is no paragraph type)
-- `position`: Fractional-index string for ordering
-- `level`: 0-5 (`MAX_INDENT_LEVEL`); on a heading it selects the heading depth, on a bullet the indent
-- `content`: Y.Text for collaborative editing (the `Block` interface exposes it as a plain
-  string snapshot for rendering)
-
-#### Features
-- **Live collaboration**: Multiple users can edit different blocks simultaneously via Yjs
-  (each textarea is bound to its Y.Text with `y-textarea`)
-- **Markdown serialization**: Blocks convert to markdown — `level + 2` `#`s for headings,
-  two-space indentation for bullets
-- **Keyboard shortcuts** (all in `handleKeyDown`, [BlockEditor.tsx](src/BlockEditor.tsx)):
-  - `Enter`: Split at the cursor into a new block below (a heading splits into a bullet)
-  - `Cmd/Ctrl+Enter`: Trigger translation
-  - `Backspace` at start: Demote — dedent, then heading→bullet, then delete if empty
-  - `#` at start: Promote bullet→heading, or deepen the heading level
-  - `Tab` / `Shift-Tab`: Indent / dedent
-  - `Cmd/Ctrl+H`: Toggle heading
-  - `Cmd/Ctrl+↑` / `Cmd/Ctrl+↓`: Move the block up/down
-  - `↑` at start / `↓` at end: Move focus to the previous/next block
-- **Empty block filtering**: Empty blocks aren't serialized to markdown
-
-#### Textarea Auto-sizing
-The editor uses a custom auto-sizing solution:
-```typescript
-// Reset height to measure scrollHeight accurately
-textarea.style.height = '0px';
-// Set height to content height
-textarea.style.height = textarea.scrollHeight + 'px';
-```
-This ensures textareas are exactly the right height without extra lines.
-
-### Proclaim Integration
-
-The app integrates with **Proclaim** (church presentation software) to display current slide content in real-time. See [docs/PROCLAIM_INTEGRATION.md](docs/PROCLAIM_INTEGRATION.md) for full documentation.
-
-#### Architecture
-
-The integration is split at the `FeedSnapshot` ([slide_feed.py](slide_feed.py)), per
-[ADR-001](docs/adr-001-server-owned-slide-sync.md):
-
-1. A **Python service** ([proclaim_service.py](proclaim_service.py)) on the Proclaim Mac polls
-   Proclaim's local API and SQLite DB (interval set by `PROCLAIM_POLL_INTERVAL` on air and
-   `PROCLAIM_POLL_INTERVAL_OFF_AIR` off it), parses each item's slides, and POSTs the *whole*
-   state to `POST /api/proclaim/snapshot` ([snapshot_pusher.py](snapshot_pusher.py)) on every
-   change and as a heartbeat. It has no Yjs connection and decides nothing about docs.
-2. The **server** ([slideSnapshotRoutes.ts](slideSnapshotRoutes.ts), [slideSync.ts](slideSync.ts))
-   resolves the doc (the snapshot carries the show's date as a proposal), picks which sender to
-   follow if there are two, publishes the slide maps through its own *synced* doc connection,
-   and translates upcoming items ahead into `slideTranslations`.
-
-Why the split: the service used to be a pycrdt Yjs client that also decided when to pay for
-a translation, by reading a replica that had not finished syncing — a rehearsal re-translated
-an item already in the doc, and two copies of the service would each have paid. A
-check-then-act decision belongs with the one process that writes the map and knows when its
-replica is current.
-
-#### Data Flow
-
-```
-Proclaim API/DB → Python service ─POST snapshot→ Express server → Y-Sweet → React Components
-```
-
-The server writes:
-- `proclaimServiceOrder`, `proclaimPresentations`, `proclaimStatus` — in one transaction per
-  snapshot, diffed against what the doc already holds
-- `slideTranslations` — translate-ahead, never overwriting a `reviewed` entry
-- `status.proclaimService` — the sender's version report, for `/status`
-
-Only an **on-air** snapshot is applied; off-air ones are heartbeats. With two senders on air,
-the one that went on air **most recently** (by its own report, `onAirSince`) is followed — a
-second machine is assumed to be someone taking over or following along, not a mistake. The
-other is answered `active: false` and shown on `/status` as standby. To switch back, take
-the newer one off air. `SourceSelector` keeps no decision of its own; it is recomputed from
-the last post of each sender.
-
-#### React Components
-
-- **CurrentSlideViewer** ([src/CurrentSlideViewer.tsx](src/CurrentSlideViewer.tsx)): Pure component displaying current slide with optional context (previous/next slides)
-- **CurrentSlideViewerContainer** ([src/CurrentSlideViewer.tsx](src/CurrentSlideViewer.tsx)): Yjs connector that reads presentation data and passes to pure component
-
-The viewer shows:
-- Header with presentation title and progress (slide X of Y)
-- Current slide (large text, blue border highlight)
-- Optional context slides (dimmed, smaller)
-- Smooth CSS transitions when slides change
-
-#### Key Features
-
-- **Real-time updates**: No browser polling needed - updates instantly via Yjs
-- **Intelligent parsing**: Handles song sections, custom order sequences, Bible passages
-- **Skipped items**: Shows blank for image slideshows and certain slide types
-- **Error reporting**: PostHog exception capture via env vars injected at install time
-
-#### Installation as macOS LaunchAgent
-
-Run `bash install_proclaim_service.sh --help` for the current flags and the default server
-URL — the deployment hostname has changed before, and the script is the only copy of it that
-can't go stale. [docs/PROCLAIM_SERVICE_SETUP.md](docs/PROCLAIM_SERVICE_SETUP.md) has the
-worked examples.
-
-The install script:
-1. Fetches PostHog config from `{server-url}/api/config` and injects `POSTHOG_API_KEY` + `POSTHOG_HOST`
-2. Sets `SERVER_URL` from `--server-url`
-3. Generates `~/Library/LaunchAgents/org.kenarnold.proclaim-service.plist` from the template
-4. Loads the service as a LaunchAgent (auto-restarts, survives reboots)
-
-**The generated plist bakes absolute paths** for the launch wrapper and the service entry
-point, and auto-update never rewrites it — it only fast-forwards the git checkout. So moving
-or renaming `proclaim_service_launch.sh` or `proclaim_service.py` breaks every already-installed
-machine on its next launch, and breaks it *after* the update has been pulled in, with launchd
-retrying a path that will never exist again. Those two files stay where they are unless every
-deployment is reinstalled. The modules they import are free to move.
-
-#### Auto-update on launch
-
-The LaunchAgent runs [proclaim_service_launch.sh](proclaim_service_launch.sh), not `uv run`
-directly: each launch fast-forwards the checkout to the release branch (`proclaim-stable`),
-`uv sync`s if the SHA moved, then starts the service **unconditionally**. Every update step
-is best-effort and timeout-bounded, and a failed dependency sync rolls the checkout back to
-the SHA that was running — the invariant is "runs last version", never "doesn't run".
-Releasing is `git push origin main:proclaim-stable` (don't move it after Thursday); applying
-an update is restarting the service. The service sends its SHA/branch/channel with every snapshot;
-the server files it in the session doc's `status` Y.Map (key `proclaimService`), and the status view flags "update
-pending — restart the service" when the channel has moved past it. Install with
-`--no-auto-update` (or set `PROCLAIM_AUTO_UPDATE=0` in the plist) to freeze an install.
-Details in [docs/PROCLAIM_SERVICE_SETUP.md](docs/PROCLAIM_SERVICE_SETUP.md#automatic-updates).
-
-#### PostHog Config Endpoint
-
-`GET /api/config` on the Express server returns `posthogKey`/`posthogHost` — used by the install script and any other service that needs to report to the same PostHog project without separately managing the key — plus the landing page's per-deployment settings, which `SessionGate` fetches alongside the current session ([src/siteConfig.ts](src/siteConfig.ts)).
-
-### Layout System
-
-The UI uses a **URL-based layout system** (`PagePart` in [App.tsx](src/App.tsx) resolves each name):
-
-- Layouts are encoded in the URL path: `/sourceText|bilingual-French`
-- Format: **`|` separates columns, `,` stacks panes within a column.** On a wide screen the
-  `|` groups sit side by side (`flex-row`) and each group's `,` members stack (`flex-col`);
-  narrow screens stack the columns too. `parseLayoutString` in `App.tsx` is the definition;
-  [docs/LAYOUT_URLS.md](docs/LAYOUT_URLS.md) has worked examples.
-- Components (the authoritative list is the `PagePart` branch chain in `App.tsx`; this is a
-  summary and can fall behind it):
-  - `sourceText` — the block editor + translation controls
-  - `translatedText-{language}` — translation only
-  - `bilingual-{language}` — original + translation
-  - `currentSlide`, `slideTranslation-{language}` — the live Proclaim slide, untranslated / translated
-  - `slideReview` — pre-service review of slide translations
-  - `listen-{bcp47Code}` — live speech translation for a listener (audio + transcript)
-  - `broadcast` — the speaker's mic/broadcast pane (editors only)
-  - `status` — the service status dashboard
-- Note the two namespaces: the text components take a display name (`French`), `listen-` takes a
-  BCP-47 code (`fr`) from the larger Gemini Live set ([listenLanguages.ts](src/listenLanguages.ts))
-- Language selection in translated views updates the URL dynamically
-- Editor mode is triggered by `#editor` hash in URL
-- Example with Proclaim: `/translatedText-French|currentSlide` puts the translation and the current slide side by side; `/translatedText-French,currentSlide` stacks them in one column
-- Unknown names render a "Unknown component" card rather than failing the page
-
-### Editor vs Viewer Mode
-
-The app has two modes determined by URL hash (`#editor`):
-
-- **Editor mode** (`#editor`):
-  - Can edit source text
-  - Can trigger translations
-  - Has full Y-Sweet write access
-
-- **Viewer mode** (default):
-  - Read-only access to all content
-  - Receives real-time updates from editors
-  - Read-only Y-Sweet token
-  - Can use TTS (auto or manual mode)
+**Put new decision logic in `AudioFeederCore` and test it there** — `AudioFeederApp`
+(CoreAudio/LiveKit/SwiftUI) has no test target. Read
+[macos-audio-feeder/NOTEBOOK.md](macos-audio-feeder/NOTEBOOK.md) before touching packaging,
+entitlements, or connect/retry logic.
+
+## Things that are easy to get wrong
+
+- **Which doc is "the current session" is server-owned.** Never compute it from the date on a
+  client; ask the server. Read [docs/CURRENT_SESSION.md](docs/CURRENT_SESSION.md) before
+  touching anything that resolves a doc id.
+- **Write keys** gate editing, the microphone, and endpoints that spend money; reading never
+  needs one. [docs/WRITE_KEYS.md](docs/WRITE_KEYS.md).
+- **Two language namespaces:** notes and slides use display names (`French`), live audio uses
+  BCP-47 codes (`fr`). **English is not privileged** in live audio: the spoken language is
+  declared per session by the broadcaster.
+- Before changing the live-audio bridge, read [docs/live-audio-journal.md](docs/live-audio-journal.md),
+  and add to it rather than writing incident history into comments.
+
+## Patterns
+
+- **UI strings** live in [src/strings.ts](src/strings.ts): add to the `AppStrings` interface,
+  then give a value for every locale in `SUPPORTED_LOCALES`. Components call `useStrings()`
+  themselves; don't pass strings as props.
+- **Pure component + Yjs container.** Put the logic in a pure component that takes plain props
+  (`BilingualBlockViewer`, `CurrentSlideViewer`, `SlideReview`) and test that; a thin container
+  reads Yjs and passes data down. [docs/TESTING.md](docs/TESTING.md) has the pattern and the
+  test layout, fakes, and fixtures on both the TypeScript and Python sides.
+- [serverBoot.test.ts](serverBoot.test.ts) is the only test that boots the real `server.ts`;
+  keep it passing when you add a required env var or top-level startup code.
+
+Subsystem references: [translation pipeline](docs/TRANSLATION_PIPELINE.md),
+[TTS](docs/TTS.md), [block editor](docs/BLOCK_EDITOR.md),
+[Proclaim](docs/PROCLAIM_INTEGRATION.md), [layout URLs](docs/LAYOUT_URLS.md).
 
 ## Writing docs and comments
 
@@ -589,152 +125,8 @@ What is worth writing down is what the code cannot say: why a design is the way 
 broke to produce it, and what would break if it were changed back. [docs/README.md](docs/README.md#writing-docs-here)
 has the longer version and the evidence behind it.
 
-## Key Files
-
-### Backend
-- [server.ts](server.ts) - Express backend with Y-Sweet auth, translation API, and TTS endpoint
-- [sessionRegistry.ts](sessionRegistry.ts) / [sessionRoutes.ts](sessionRoutes.ts) - the
-  server-owned current session (#111): pin/proposal/date precedence, 4am expiry, writer sightings
-- [nlp.ts](nlp.ts) - Gemini API integration for translation
-- Proclaim slides (ADR-001): the server side —
-  - [slideSnapshotRoutes.ts](slideSnapshotRoutes.ts) - `POST /api/proclaim/snapshot`: write key, doc resolution, source selection, heartbeat
-  - [slideSync.ts](slideSync.ts) - `publishSnapshot`, `SourceSelector`, `TranslateAhead` (all on a plain Y.Doc)
-- Proclaim service (Python, on the Proclaim Mac), a slide feed + a pusher:
-  - [proclaim_service.py](proclaim_service.py) - thin entrypoint: env/config, telemetry, and wiring
-  - [slide_feed.py](slide_feed.py) - the seam: `FeedSnapshot` (serializable), `SlideFeed` Protocol
-  - [proclaim_feed.py](proclaim_feed.py) - `ProclaimClient` + `ProclaimFeed` (the source), emits a snapshot per poll
-  - [snapshot_pusher.py](snapshot_pusher.py) - `HttpSnapshotPusher`: POSTs snapshots on change + heartbeat, retries forever
-  - [slide_replay.py](slide_replay.py) - record/replay of the `FeedSnapshot` stream (issue #70, Proclaim slice): `RecordingSlideFeed` (`--record`), `ReplaySlideFeed` (`--replay`)
-  - [proclaim_lib.py](proclaim_lib.py) - DB access + rich-text/XML slide parsing (unchanged, shared)
-
-### Frontend Core
-- [App.tsx](src/App.tsx) - Main React app with routing and layout system
-- [translationUtils.ts](src/translationUtils.ts) - Translation pipeline logic (chunking, caching, reconstruction)
-- [yjsUtils.ts](src/yjsUtils.ts) - Yjs utility functions and React hooks
-- [getDocId.ts](src/getDocId.ts) / [SessionGate.tsx](src/SessionGate.tsx) / [sessionApi.ts](src/sessionApi.ts) -
-  resolving the current session before anything mounts, and the `/status` pin controls
-
-### Components
-- [BlockEditor.tsx](src/BlockEditor.tsx) - Block-based collaborative editor with Yjs backing
-- [blockTypes.ts](src/blockTypes.ts) - Block data structures and utilities
-- [SourceTextTranslationManager.tsx](src/SourceTextTranslationManager.tsx) - Source text editor with translation controls
-- [BilingualBlockViewer.tsx](src/BilingualBlockViewer.tsx) - The reading view for translated notes: blocks
-  with translation (and optionally the original), plus the TTS controls and playhead/auto-play logic
-- [BilingualBlockViewerContainer.tsx](src/BilingualBlockViewerContainer.tsx) - Yjs connector for BilingualBlockViewer
-- [CurrentSlideViewer.tsx](src/CurrentSlideViewer.tsx) - Proclaim slide viewer with pure component and Yjs container
-- [SlideTranslationViewer.tsx](src/SlideTranslationViewer.tsx) - Current slide's translation for a language
-- [SlideReview.tsx](src/SlideReview.tsx) / [SlideReviewContainer.tsx](src/SlideReviewContainer.tsx) - Pre-service
-  review and editing of slide translations
-- [StatusView.tsx](src/StatusView.tsx) / [TranscriptHealth.tsx](src/TranscriptHealth.tsx) - The `/status` dashboard
-- [useFitText.ts](src/useFitText.ts) / [SlideText.tsx](src/SlideText.tsx) - Binary-search text fitting for slide display
-
-### Live Audio (LiveKit + Gemini Live)
-Lazily imported in [App.tsx](src/App.tsx) so the LiveKit SDK stays out of the main bundle.
-[docs/live-audio-journal.md](docs/live-audio-journal.md) is the dated record of what services
-have taught us here; read it before changing the bridge, and add to it rather than writing
-incident history into comments.
-- [ListenViewer.tsx](src/ListenViewer.tsx) - Listener pane: opt-in audio, translator-bot lifecycle, status light
-- [BroadcastControl.tsx](src/BroadcastControl.tsx) - Speaker pane: mic publishing, level meter, listener dashboard
-- [LiveTranscript.tsx](src/LiveTranscript.tsx) - Transcript for one language code, read from Yjs (no LiveKit dependency)
-- [transcriptKeys.ts](src/transcriptKeys.ts) / [useTranscriptSegments.ts](src/useTranscriptSegments.ts) - Doc keys and the read hook
-- [liveAudioConfig.ts](src/liveAudioConfig.ts) / [useSourceLanguage.ts](src/useSourceLanguage.ts) - The session's spoken language: doc contract and the read hook
-
-### TTS System
-- [useTTS.ts](src/useTTS.ts) - Low-level TTS hook managing audio playback lifecycle
-- [useTTS.test.ts](src/useTTS.test.ts) - Comprehensive tests for useTTS hook
-- [BilingualBlockViewer.test.tsx](src/BilingualBlockViewer.test.tsx) - Component tests for playhead and auto-play
-
-## Important Patterns
-
-### Yjs State Updates
-
-Always use Yjs methods to update shared state:
-
-```typescript
-// Y.Text
-const yText = ydoc.getText('key');
-yText.delete(0, yText.length);  // Clear
-yText.insert(0, 'new content');  // Insert
-
-// Y.Map
-const yMap = ydoc.getMap('key');
-yMap.set('field', 'value');
-yMap.get('field');
-```
-
-### UI Localization
-
-UI strings are localized via [src/strings.ts](src/strings.ts) and [src/useLocale.ts](src/useLocale.ts):
-
-- **Supported locales**: defined in `SupportedLocale` and `SUPPORTED_LOCALES`
-- **Adding strings**: Add to `AppStrings` interface, then add a value for every locale in `SUPPORTED_LOCALES` in the `strings` record
-- **Using strings in components**: Call `useStrings()` directly inside the component — do not pass strings as props
-- **Locale resolution**: URL `?locale=` param takes priority, then `navigator.languages`, then defaults to `en`
-- **`LANGUAGE_BCP47`**: Maps translation language names (e.g. `'French'`) to BCP 47 codes — separate from UI locale
-
-### Translation Cache Keys
-
-Translation cache keys combine language and content ([src/translationUtils.ts](src/translationUtils.ts)):
-```typescript
-translationCacheKey(language, chunkText) // Returns "{language}:{chunkText}"
-```
-
-### Component Testing Pattern
-
-The codebase favors **separating pure components from Yjs concerns** to enable comprehensive testing:
-
-**Pattern**:
-1. **Pure component**: Accepts plain props (e.g. `blocks: Block[]`), no Yjs dependencies
-2. **Container component**: Connects to Yjs and passes props to pure component
-3. **Tests**: Focus on pure component with mock data
-
-**Benefits**:
-- Components testable without Yjs setup
-- Clear separation of concerns
-- Easy to reason about component behavior
-- Fast test execution
-
-**Example**: `BilingualBlockViewer` (pure) + `BilingualBlockViewerContainer` (Yjs connector);
-`CurrentSlideViewer` and `SlideReview` follow the same split.
-
-```typescript
-// Pure component - easy to test
-function BilingualBlockViewer({ blocks, translations, language }: Props) {
-  // All logic works with plain arrays/maps
-}
-
-// Container - handles Yjs: observe the doc, convert to plain data
-function BilingualBlockViewerContainer({ language }: ContainerProps) {
-  const sourceBlocks = ydoc.getArray<BlockYMap>('sourceBlocks'); // observeDeep -> bump a version
-  const translationCache = useMap('notesTranslationCache');      // observe   -> bump a version
-  const blocks = /* yMapToBlock + sort by position */;
-  const translations = /* Y.Map -> plain Map */;
-  return <BilingualBlockViewer blocks={blocks} translations={translations} language={language} />;
-}
-```
-
-### Testing Philosophy
-
-- **Unit tests for pure logic**: Test utility functions and pure components in isolation
-- **Component tests with React Testing Library**: Test user interactions and state changes
-- **Mock external dependencies**: Use fake Audio API, mock fetch calls
-
-**Examples**:
-- [useTTS.test.ts](src/useTTS.test.ts) - Low-level hook tests (race conditions, callbacks, error handling)
-- [BilingualBlockViewer.test.tsx](src/BilingualBlockViewer.test.tsx) - Component tests (playhead, auto-play, user interactions)
-- [blockTypes.test.ts](src/blockTypes.test.ts) - Pure utility function tests
-
-**Test Infrastructure**:
-- Vitest for test runner
-- @testing-library/react for component testing
-- Global Audio mock in [test/setup.ts](src/test/setup.ts)
-- [serverBoot.test.ts](serverBoot.test.ts) is the one test that boots the *real*
-  [server.ts](server.ts), as a subprocess on a real socket: everything else assembles the
-  pieces it wants into a small express app, so nothing else would notice `server.ts` failing
-  at import (a new `getEnvOrCrash`, a bad top-level `await`) or middleware registered in the
-  wrong order. It runs hermetically — dummy credentials, `LIVEKIT_*` blanked so the live-audio
-  supervisor stays off, PostHog pointed at a dead port, state in a temp dir.
-
 ## LiveKit
 
-LiveKit is a fast-evolving project. Always refer to the latest documentation. Run `lk docs --help` to see available commands. Key commands: `lk docs overview`, `lk docs search`, `lk docs get-page`, `lk docs code-search`, `lk docs changelog`, `lk docs pricing-info`. Run `lk docs <command> --help` before using a command for the first time. Prefer browsing (`overview`, `get-page`) over search, and `search` over `code-search`, as docs pages provide better context than raw code.
+LiveKit evolves fast; check current docs rather than memory. Run `lk docs --help` once, and
+`lk docs <command> --help` before first use of a command. Prefer browsing (`overview`,
+`get-page`) over `search`, and `search` over `code-search`.

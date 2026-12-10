@@ -1,6 +1,6 @@
 {
-  "name": "Live Notes",
-  "short_name": "Live Notes",
+  "name": "From Every Language",
+  "short_name": "From Every Language",
   "description": "Real-time notes and translation webapp",
   "start_url": "/",
   "display": "fullscreen",

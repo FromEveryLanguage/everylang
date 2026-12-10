@@ -46,6 +46,7 @@ import {
 import { SessionRegistry } from './sessionRegistry.ts';
 import { makeSessionRouter } from './sessionRoutes.ts';
 import { makeSlideSnapshotRouter } from './slideSnapshotRoutes.ts';
+import type { SlideTranslationLookup } from './src/slideTranslation.ts';
 import { languages as FRONTEND_LANGUAGES } from './src/translationLanguages.ts';
 import { limitFromEnv, makeRateLimit } from './rateLimit.ts';
 
@@ -96,9 +97,12 @@ const phClient = new PostHog(posthogKey ?? '', {
   disabled: !telemetryEnabled,
 });
 
+// The hot incremental notes path. Overridable because Google retires and gates models
+// faster than this code changes: since Sept 2026 the 2.5 models answer 404 to any key
+// without prior 2.5 usage, which silently broke notes translation on fresh keys.
 const geminiProvider = new GeminiProvider({
   apiKey: getEnvOrCrash('GEMINI_API_KEY'),
-  defaultModel: "gemini-2.5-flash-lite",
+  defaultModel: process.env.GEMINI_NOTES_MODEL || "gemini-3.5-flash-lite",
   maxTokens: 8192,
   posthog: phClient
 });
@@ -422,10 +426,13 @@ app.use(
     writeAuth,
     getDoc: (docId) => slideConversations.getDoc(docId),
     languages: SLIDE_TRANSLATION_LANGUAGES,
-    translate: async ({ slides, itemTitle, itemId, docId }) => {
+    library: slideLibrary,
+    translate: async ({ slides, itemTitle, itemId, docId, docLookup }) => {
       try {
         const { translations } = await draftItem({
           slides,
+          // Library first (a reviewer's save wins), then what the doc already has (#186).
+          lookup: (language, text) => slideLibrary.lookup(language, text) ?? docLookup(language, text),
           languages: SLIDE_TRANSLATION_LANGUAGES,
           docId,
           itemTitle: itemTitle && itemTitle !== 'Unknown' ? itemTitle : undefined,
@@ -718,7 +725,19 @@ app.post('/api/requestTranslatedBlocks', requireWriteKey('/api/requestTranslated
     return await translateBlock(geminiProvider, todo, language);
   });
 
-  const results = await Promise.all(promises);
+  let results;
+  try {
+    results = await Promise.all(promises);
+  } catch (error) {
+    // Left to Express, an upstream Gemini error's own `status` becomes this route's status:
+    // a retired or gated model surfaced as a bare 404 that looked like a missing route.
+    // Name it as the upstream failure it is, with Gemini's message for the client to show.
+    console.error('Notes translation failed:', error);
+    return res.status(502).json({
+      ok: false,
+      error: `Gemini (${geminiProvider.defaultModel}): ${error instanceof Error ? error.message : String(error)}`,
+    });
+  }
   return res.json({
     ok: true,
     results
@@ -773,9 +792,15 @@ async function draftItem({
   itemTitle,
   itemId,
   source,
+  lookup = slideLibrary.toLookup(),
 }: {
   slides: string[];
   languages: string[];
+  /**
+   * Which slides count as already translated (the model gets only the rest). The library by
+   * default: the review screen's Re-translate is an explicit request for fresh drafts.
+   */
+  lookup?: SlideTranslationLookup;
   docId: string;
   reference?: string;
   itemTitle?: string;
@@ -789,7 +814,6 @@ async function draftItem({
     itemTitle: itemTitle || undefined,
     source,
   });
-  const lookup = slideLibrary.toLookup();
   // The raw agent history, captured so we can persist it for review + follow-ups.
   let conversationMessages: Content[] = [];
   // Token usage across the draft's model calls (surfaced so cache hits/cost are visible).
