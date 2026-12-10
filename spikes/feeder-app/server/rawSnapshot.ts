@@ -13,7 +13,9 @@ export interface RawSnapshot {
 export function toFeedSnapshot(raw: RawSnapshot, seq: number): FeedSnapshot {
   const order = (raw.presentation?.serviceItems ?? []).map((i) => i.id).filter(Boolean);
   const items: Record<string, FeedItem> = {};
-  for (const itemId of order) {
+  const active = raw.status?.status?.itemId;
+  // The active item may be missing from the order (added while on air): see proclaim.rs.
+  for (const itemId of new Set(active ? [...order, active] : order)) {
     const row = raw.items[itemId.replaceAll('-', '')];
     if (!row) continue;
     try {

@@ -1,8 +1,8 @@
 # Spike: one cross-platform feeder app (issue #209)
 
-Throwaway code. It answers "would this work?", not "how should it be written?". Everything
-below was measured on one Apple Silicon Mac. **Nothing has run on Windows yet**; that is what
-`.github/workflows/feeder-spike.yml` is for.
+Throwaway code. It answers "would this work?", not "how should it be written?". Measured on one
+Apple Silicon Mac with a live Proclaim, and on a GitHub Windows runner
+(`.github/workflows/feeder-spike.yml`), which has no sound card, Proclaim or desktop user.
 
 ## Verdict
 
@@ -18,13 +18,32 @@ and leaves parsing to the server.
 | Does it come back? | Yes, with our own outer loop. Room deleted, server restarted, killed (5s, 90s), frozen (10s, 60s), token expired: the listener heard the tone again every time. |
 | One channel of a multichannel device? | Yes, with cpal. Tone on ch 2 is heard when publishing ch 2, and is not heard from ch 1. Tested on a 2-channel loopback device, not a real board. |
 | Unplug and replug? | Reported within a second; reopened by the same ID. Simulated with an aggregate device. |
-| Can the server parse raw Proclaim rows? | A TypeScript port matched `proclaim_lib.py` on all 27,533 items in two real databases. |
+| Does that hold on Windows? | Yes: it builds, makes an installer, connects, and passes every scenario that doesn't need Unix signals. |
+| Can the server parse raw Proclaim rows? | A TypeScript port matched `proclaim_lib.py` on all 27,533 items in two real databases, then was corrected where both were wrong (below). |
+| Does it keep up with a live Proclaim? | Yes. Slide moves, edits, reordering and going off and on air were seen within about a second and a half of the Python feed, usually much less, and without its wait for the database. |
 | Is raw data too big to send? | No. A whole show is 22 kB gzipped at the median, 129 kB at most. |
 | Does a native crash in audio stop slides? | No. Audio aborted and restarted; slides did not miss a poll. No orphans when the parent is killed. |
-| Does the packaged Mac app still connect? | Yes, ad-hoc signed and unsandboxed. Not tested: microphone permission, hardened runtime, notarization. |
+| Does the packaged Mac app still connect? | Yes, and also with the hardened runtime that notarization requires. Not tested: the microphone permission prompt, a real Developer ID signature. |
 
 Listening was always done by a separate participant measuring the audio, never by asking the
 publisher whether it was connected.
+
+## Bugs this found in today's service
+
+Seen with Proclaim on air, 2026-12-10. The first two are still in the production Python code.
+
+- **An item added while on air gets no slides.** Proclaim makes it active but leaves it out of
+  `/presentations/onair` until the show goes off air and on again (which is the workaround).
+  `ProclaimFeed` only reads items in that order. Its database row was there all along, so the
+  spike always reads the active item too. Such items still can't be translated ahead by order.
+- **Songs that mix `--` and blank lines are split wrongly.** In a song, Proclaim breaks on both;
+  `split_into_slides` ignores blank lines once it sees a `--`. O Holy Night came out as 3 slides
+  instead of 14. A trailing `--` also makes an empty slide. `Final` is a section header we don't
+  list. With these fixed, all eight songs in the show have Proclaim's own slide count, and the
+  rendered slides that were checked matched. Rare: three songs change among this year's.
+- **Both parsers agreed on all of that.** Comparing with the old parser can't find a mistake they
+  share. Proclaim's own slide counts can (`server/live-counts.ts`), so the server should compare
+  them during a service and report a mismatch.
 
 ## Things that would have bitten us
 
@@ -67,13 +86,12 @@ never defaults; today's Swift `ConfigStore` silently falls back to defaults.
 
 ## Still open, most important first
 
-1. **Windows**: compile, link, LiveKit over UDP, the firewall prompt, the tray. On the Mac both
-   trays started and ran, but nobody has looked at or clicked their menus or settings window.
-2. **The real sound board on Windows.** Some drivers show a multichannel board as separate stereo
+1. **The real sound board on Windows.** Some drivers show a multichannel board as separate stereo
    devices, or expose all channels only through ASIO. Needs `feeder-spike devices` run there.
-3. **A live Proclaim.** The slide path matched the Python feed on every field, but against a fake
-   API in front of the real database. `server/live-compare.sh` repeats it with Proclaim on air.
-4. **Hours, not minutes.** The longest run was about two minutes. Needs a soak of a few hours.
+2. **A real Windows PC**: the firewall prompt, the tray, Proclaim's database path. On the Mac both
+   trays started and ran, but nobody has looked at or clicked their menus or settings window.
+3. **A "Final" title slide** (the setting, not the section). No real song uses it.
+4. **Hours, not minutes.** The longest publishing run was about two minutes. Needs a soak of a few hours.
 5. Microphone permission in the packaged app, and signing.
 
 Not attempted: pairing, schedule, session lookup and re-check, updates, telemetry.
@@ -91,10 +109,14 @@ target/release/feeder-spike isolation
 target/release/shell-tauri --settings          # or shell-bare
 ```
 
-From the repo root (the golden file is church data, so keep it out of the repo):
+From the repo root (the golden file is church data, so keep it out of the repo). The comparisons with Python now
+differ on the songs described above, on purpose:
 
 ```bash
 uv run python spikes/feeder-app/server/golden.py /tmp/golden.jsonl
 node spikes/feeder-app/server/compare.ts /tmp/golden.jsonl
-spikes/feeder-app/server/live-compare.sh       # Proclaim on air
+# These need Proclaim on air:
+spikes/feeder-app/server/live-compare.sh       # one moment, against the Python feed
+node spikes/feeder-app/server/live-watch.ts    # both feeds side by side while you edit
+spikes/feeder-app/target/release/feeder-spike proclaim | node spikes/feeder-app/server/live-counts.ts
 ```

@@ -65,9 +65,22 @@ export function splitIntoSlides(text: string): string[] {
     .map(strip);
 }
 
+/**
+ * Differs from proclaim_lib.py on purpose. In a song, Proclaim breaks on blank lines even when
+ * `--` is also used, and a `--` with nothing after it makes an empty slide. Both inferred from
+ * Proclaim's own slide counts on 2026-12-10 (one song each, plus the rendered slides).
+ */
+function splitSongSection(lines: string[]): string[] {
+  const text = lines.join('\n');
+  const slides = text.split(/^--$/m).flatMap(splitIntoSlides);
+  if (strip(text).endsWith('\n--')) slides.push('');
+  return slides;
+}
+
 const HEADERS = [
   'verse', 'chorus', 'pre-chorus', 'prechorus', 'pre chorus', 'bridge', 'tag', 'title',
   'interlude', 'vamp', 'ending', 'intro', 'outro', 'breakdown', 'instrumental', 'refrain', 'misc',
+  'final', // not in proclaim_lib.py; Proclaim treats it as a section (live, 2026-12-10)
 ];
 const ALIASES = new Map(Object.entries({
   '': 'verse', v: 'verse', c: 'chorus', p: 'pre-chorus', pc: 'pre-chorus',
@@ -94,7 +107,7 @@ function songSections(text: string): Map<string | null, string[]> {
       sections.get(key)!.push(line);
     }
   }
-  return new Map([...sections].map(([k, lines]) => [k, splitIntoSlides(lines.join('\n'))]));
+  return new Map([...sections].map(([k, lines]) => [k, splitSongSection(lines)]));
 }
 
 function inOrder(sections: Map<string | null, string[]>, order: string): string[] {

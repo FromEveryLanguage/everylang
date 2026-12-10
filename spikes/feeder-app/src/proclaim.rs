@@ -93,6 +93,13 @@ impl Client {
             let r = read_item(&conn, &id)?;
             snap.items.insert(id, r);
         }
+        // An item added while on air can be showing without being in the on-air order, so never
+        // rely on the order to find what is on screen.
+        let active = undash(&snap.status["status"]["itemId"]);
+        if !active.is_empty() && !snap.items.contains_key(&active) {
+            let r = read_item(&conn, &active)?;
+            snap.items.insert(active, r);
+        }
         Ok(snap)
     }
 }
