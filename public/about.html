@@ -1,0 +1,648 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Learn about From Every Language, a church live-translation project and CS/DATA 396 senior project."
+    />
+    <meta name="theme-color" content="#f8f7f2" />
+    <title>From Every Language | Project</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --ink: #202722;
+        --muted: #59645d;
+        --paper: #f8f7f2;
+        --green: #245347;
+        --orange: #b66b3d;
+        --line: #d9ddd5;
+        --serif: Georgia, "Times New Roman", serif;
+        --sans: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html {
+        scroll-behavior: smooth;
+      }
+
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font-family: var(--sans);
+        -webkit-font-smoothing: antialiased;
+      }
+
+      a {
+        color: inherit;
+      }
+
+      a:focus-visible,
+      summary:focus-visible {
+        outline: 3px solid var(--orange);
+        outline-offset: 4px;
+      }
+
+      .site-header,
+      main,
+      .site-footer {
+        width: min(940px, calc(100% - 48px));
+        margin: 0 auto;
+      }
+
+      .site-header {
+        min-height: 78px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 24px;
+        border-bottom: 1px solid var(--line);
+      }
+
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 0.94rem;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        text-decoration: none;
+        white-space: nowrap;
+      }
+
+      .brand-mark {
+        width: 30px;
+        height: 30px;
+        display: grid;
+        place-items: center;
+        border-radius: 4px;
+        background: var(--green);
+        color: var(--paper);
+        font-family: var(--serif);
+        font-size: 1.1rem;
+        font-weight: 400;
+      }
+
+      .site-nav {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: 8px 14px;
+        color: var(--muted);
+        font-size: 0.76rem;
+      }
+
+      .site-nav a {
+        text-decoration: none;
+        text-underline-offset: 4px;
+      }
+
+      .site-nav a:hover {
+        color: var(--green);
+        text-decoration: underline;
+      }
+
+      .hero {
+        min-height: 400px;
+        padding: 66px 0 58px;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        align-items: center;
+        border-bottom: 1px solid var(--line);
+      }
+
+      .eyebrow,
+      .section-kicker {
+        margin: 0 0 14px;
+        color: var(--green);
+        font-size: 0.78rem;
+        font-weight: 650;
+        letter-spacing: 0.025em;
+      }
+
+      h1,
+      h2,
+      h3,
+      p {
+        margin-top: 0;
+      }
+
+      h1,
+      h2,
+      h3 {
+        font-family: var(--serif);
+        font-weight: 400;
+      }
+
+      h1 {
+        max-width: 640px;
+        margin-bottom: 20px;
+        font-size: clamp(2.9rem, 6vw, 5rem);
+        letter-spacing: -0.055em;
+        line-height: 1.02;
+      }
+
+      .hero-copy {
+        max-width: 590px;
+        margin-bottom: 23px;
+        color: var(--muted);
+        font-size: 1.04rem;
+        line-height: 1.8;
+      }
+
+      .hero-link,
+      .plain-link {
+        color: var(--green);
+        font-weight: 650;
+        text-decoration-color: var(--orange);
+        text-underline-offset: 4px;
+      }
+
+      .section {
+        padding: 62px 0;
+        scroll-margin-top: 24px;
+      }
+
+      .section + .section {
+        border-top: 1px solid var(--line);
+      }
+
+      .section-heading {
+        max-width: 690px;
+        margin-bottom: 30px;
+      }
+
+      h2 {
+        margin-bottom: 14px;
+        font-size: clamp(2.1rem, 4vw, 3.2rem);
+        letter-spacing: -0.045em;
+        line-height: 1.12;
+      }
+
+      h3 {
+        margin-bottom: 8px;
+        font-size: 1.3rem;
+        letter-spacing: -0.02em;
+      }
+
+      .section-intro,
+      .story-copy p,
+      .team-member p,
+      .resource-item p,
+      .project-status,
+      .presentation-outline li {
+        color: var(--muted);
+        font-size: 0.96rem;
+        line-height: 1.8;
+      }
+
+      .section-intro {
+        max-width: 650px;
+        margin-bottom: 0;
+      }
+
+      .story-grid {
+        display: grid;
+        grid-template-columns: minmax(190px, 0.8fr) minmax(0, 1.2fr);
+        gap: 48px;
+        align-items: start;
+      }
+
+      .story-aside {
+        padding: 14px 0 14px 20px;
+        border-left: 2px solid var(--orange);
+      }
+
+      .story-aside p {
+        margin-bottom: 0;
+        font-family: var(--serif);
+        font-size: 1.55rem;
+        line-height: 1.38;
+      }
+
+      .story-copy p:last-child {
+        margin-bottom: 0;
+      }
+
+      .feature-grid,
+      .team-grid,
+      .resources-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 26px 36px;
+      }
+
+      .feature,
+      .team-member,
+      .resource-item {
+        padding-top: 16px;
+        border-top: 1px solid var(--line);
+      }
+
+      .feature p,
+      .team-member p,
+      .resource-item p {
+        margin-bottom: 0;
+      }
+
+      .team-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+
+      .project-status {
+        margin: 24px 0 0;
+        padding-left: 18px;
+        border-left: 2px solid var(--orange);
+      }
+
+      .vision-copy {
+        max-width: 760px;
+      }
+
+      .vision-copy p {
+        color: var(--muted);
+        font-size: 1rem;
+        line-height: 1.85;
+      }
+
+      .vision-copy p:last-child {
+        margin-bottom: 0;
+      }
+
+      .materials-section {
+        border-top: 1px solid var(--line);
+      }
+
+      .resources-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+
+      .presentation-outline {
+        margin-top: 28px;
+        border-block: 1px solid var(--line);
+      }
+
+      .presentation-outline summary {
+        padding: 16px 0;
+        color: var(--green);
+        cursor: pointer;
+        font-weight: 650;
+      }
+
+      .presentation-outline ol {
+        margin: 0 0 20px;
+        padding-left: 23px;
+      }
+
+      .presentation-outline li {
+        padding: 3px 0 3px 4px;
+      }
+
+      .related-services {
+        margin-top: 32px;
+      }
+
+      .site-footer {
+        padding: 21px 0 28px;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 10px 20px;
+        border-top: 1px solid var(--line);
+        color: var(--muted);
+        font-size: 0.82rem;
+      }
+
+      @media (max-width: 700px) {
+        .hero {
+          min-height: 0;
+          padding: 48px 0;
+          grid-template-columns: 1fr;
+          gap: 28px;
+        }
+
+        .story-grid {
+          grid-template-columns: 1fr;
+          gap: 24px;
+        }
+
+        .team-grid,
+        .resources-grid {
+          grid-template-columns: 1fr;
+          gap: 20px;
+        }
+      }
+
+      @media (max-width: 480px) {
+        .site-header {
+          align-items: flex-start;
+          flex-direction: column;
+          justify-content: center;
+          gap: 12px;
+          padding: 14px 0;
+        }
+
+        .site-nav {
+          justify-content: flex-start;
+          gap: 10px 17px;
+        }
+
+        .feature-grid {
+          grid-template-columns: 1fr;
+          gap: 20px;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        html {
+          scroll-behavior: auto;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="#top" aria-label="From Every Language home">
+        <span class="brand-mark" aria-hidden="true">F</span>
+        <span>From Every Language</span>
+      </a>
+      <nav class="site-nav" aria-label="Main navigation">
+        <a href="#project">About</a>
+        <a href="#course-project">CS 396</a>
+        <a href="#vision">Vision</a>
+        <a href="#materials">Resources</a>
+      </nav>
+    </header>
+
+    <main id="top">
+      <section class="hero" aria-labelledby="hero-title">
+        <div>
+          <p class="eyebrow">A live-translation project for church services</p>
+          <h1 id="hero-title">Follow the service in the language you know best.</h1>
+          <p class="hero-copy">
+            From Every Language explores ways to translate sermons and
+            presentations so people can take part in church in a language they
+            understand.
+          </p>
+          <p>Jesus is worthy of praises from every language. <em>But how will they hear?</em></p>
+          <a class="hero-link" href="#project">About the project</a>
+        </div>
+      </section>
+
+      <section class="section" id="project" aria-labelledby="project-title">
+        <div class="section-heading">
+          <p class="section-kicker">Where it began</p>
+          <h2 id="project-title">Making a church service easier to follow.</h2>
+        </div>
+        <div class="story-grid">
+          <aside class="story-aside">
+            <p>Started by Professor Ken Arnold, first focused on New City Fellowship.</p>
+          </aside>
+          <div class="story-copy">
+            <p>
+              From Every Language began with a practical need: helping people who
+              speak different languages follow sermons and presentations. It uses
+              speech-to-text and AI translation to provide translated words on a
+              personal device, so listeners can keep taking part in the service
+              around them.
+            </p>
+            <p>
+              The project first focused on New City Fellowship. The long-term
+              question is how the application can be adapted for other churches,
+              with different languages, equipment, and ways of running a service.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="how" aria-labelledby="how-title">
+        <div class="section-heading">
+          <p class="section-kicker">How people use it</p>
+          <h2 id="how-title">Follow along from a phone.</h2>
+          <p class="section-intro">
+            Church presentation content and audio feed the system. Attendees can
+            follow along using the views and languages available for that service.
+          </p>
+        </div>
+        <div class="feature-grid">
+          <article class="feature">
+            <h3>Slides and notes</h3>
+            <p class="section-intro">
+              Current presentation slides are shared as they change. People can
+              read notes in the original language, a translation, or both.
+            </p>
+          </article>
+          <article class="feature">
+            <h3>Live speech</h3>
+            <p class="section-intro">
+              A sound-board feed can be transcribed and translated, with translated
+              audio and a scrolling transcript for listeners.
+            </p>
+          </article>
+          <article class="feature">
+            <h3>Reviewed slides</h3>
+            <p class="section-intro">
+              Slide translations can be checked and saved for future use, helping a
+              church improve its materials over time.
+            </p>
+          </article>
+          <article class="feature">
+            <h3>Work still underway</h3>
+            <p class="section-intro">
+              The team has begun comparing speech-recognition and translation
+              options and exploring local Whisper transcription through Calvin's
+              LocalAI. Accuracy and delay both matter when following a live sermon.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section class="section" id="course-project" aria-labelledby="course-title">
+        <div class="section-heading">
+          <p class="section-kicker">CS/DATA 396 senior project</p>
+          <h2 id="course-title">A student team carrying the work forward.</h2>
+          <p class="section-intro">
+            For their senior project, with Professor Ken Arnold as an advisor, Anna, John, and Sayo took on From Every
+            Language, learned the existing system, and contributed improvements.
+          </p>
+        </div>
+        <div class="team-grid">
+          <article class="team-member">
+            <h3>Anna St. Clair</h3>
+            <p>
+              Anna has focused on research into the translation pipeline, comparing
+              models with an emphasis on translation accuracy.
+            </p>
+          </article>
+          <article class="team-member">
+            <h3>John Neumann</h3>
+            <p>
+              John has worked on software engineering tasks, especially the
+              Proclaim integration.
+            </p>
+          </article>
+          <article class="team-member">
+            <h3>Sayo Ayeni</h3>
+            <p>
+              Sayo has implemented engineering changes to the translation
+              pipeline.
+            </p>
+          </article>
+        </div>
+        <p class="project-status">
+          The updated CS 396 report describes a working foundation, with interface
+          improvements, Proclaim bug fixes, centralized configuration, and clearer
+          setup documentation. The team has begun comparing speech-recognition
+          and translation options and exploring a locally hosted Whisper model
+          through Calvin's LocalAI. Translation accuracy and end-to-end latency
+          have not yet been formally measured, and the application has not yet
+          been evaluated at another site.
+        </p>
+      </section>
+
+      <section class="section" id="vision" aria-labelledby="vision-title">
+        <div class="section-heading">
+          <p class="section-kicker">Vision</p>
+          <h2 id="vision-title">From Every Language</h2>
+        </div>
+        <div class="vision-copy">
+          <p>
+            From Every Language is a live-translation application designed to
+            provide live translation of sermons and presentations, allowing people
+            who are not native English speakers to participate more comfortably in
+            church services. By providing translations directly on a personal
+            device, the application aims to help individuals follow the message
+            while remaining fully involved in the in-person service and community
+            around them.
+          </p>
+          <p>
+            Our goal is to reduce language barriers and make church services more
+            accessible and welcoming to people from different linguistic
+            backgrounds. In doing so, the project seeks to help ensure that
+            everyone has an equal opportunity to understand and participate in the
+            church service, reflecting the importance of welcoming and loving our
+            neighbors.
+          </p>
+        </div>
+      </section>
+
+      <section class="section" id="future" aria-labelledby="future-title">
+        <div class="story-grid">
+          <div>
+            <p class="section-kicker">What comes next</p>
+            <h2 id="future-title">A product each church can adapt.</h2>
+          </div>
+          <div class="story-copy">
+            <p>
+              Churches have different languages, presentation systems, and audio
+              setups. The long-term goal is to make From Every Language useful
+              beyond its original setting, without requiring every church to work
+              the same way.
+            </p>
+            <p>
+              Next steps include completing model comparisons, integrating
+              Whisper through Calvin's LocalAI, and determining how to balance
+              translation accuracy with delay. The team also plans to choose
+              languages that would serve Calvin University students and work
+              toward a successful run at Calvin Chapel. Learning from that run can
+              guide adaptations for other churches and communities.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="section materials-section" id="materials" aria-labelledby="materials-title">
+        <div class="section-heading">
+          <p class="section-kicker">Project materials</p>
+          <h2 id="materials-title">Code, report, and related resources.</h2>
+        </div>
+        <div class="resources-grid">
+          <article class="resource-item">
+            <h3>Code</h3>
+            <p>
+              <a class="plain-link" href="https://github.com/FromEveryLanguage/everylang">
+                From Every Language on GitHub
+              </a>
+            </p>
+          </article>
+          <article class="resource-item">
+            <h3>CS 396 report</h3>
+            <p>
+              <a class="plain-link" href="cs-396-project-report.pdf">
+                Read the CS 396 senior project report (PDF)
+              </a>
+            </p>
+          </article>
+          <article class="resource-item">
+            <h3>Project site</h3>
+            <p>
+              <a class="plain-link" href="http://calvin.fromeverylanguage.com">
+                Visit the From Every Language site
+              </a>
+            </p>
+          </article>
+        </div>
+
+        <details class="presentation-outline">
+          <summary>CS 396 status presentation outline</summary>
+          <p>
+            <a class="plain-link" href="CS-396-Presentation.pptx">
+              View or download the complete presentation (PPTX)
+            </a>
+          </p>
+          <ol>
+            <li>Project introduction and background</li>
+            <li>Vision: language barriers and the original New City Fellowship focus</li>
+            <li>Demonstration of the current prototype</li>
+            <li>Accomplishments so far</li>
+            <li>Design norms and ethical considerations</li>
+            <li>Challenges in transcription, accuracy, and latency</li>
+            <li>Plans for the next semester</li>
+            <li>Questions and thanks</li>
+          </ol>
+        </details>
+
+        <div class="resources-grid related-services">
+          <article class="resource-item">
+            <h3>Related services</h3>
+            <p>
+              The report discusses
+              <a class="plain-link" href="https://withkaleo.com/">Kaleo AI</a>,
+              <a class="plain-link" href="https://sermonlm.com/">SermonLM</a>,
+              and <a class="plain-link" href="https://voco.church/">VOCO</a> as
+              other church translation tools.
+            </p>
+          </article>
+          <article class="resource-item">
+            <h3>Calvin Computer Science</h3>
+            <p>
+              <a
+                class="plain-link"
+                href="https://calvin.edu/academics/school-stem/computer-science"
+              >Visit the Department of Computer Science</a>
+            </p>
+          </article>
+          <article class="resource-item">
+            <h3>Research and references</h3>
+            <p>
+              The downloadable report includes background research and references
+              for the related services.
+            </p>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <span>From Every Language · CS/DATA 396 senior project</span>
+      <a class="plain-link" href="https://calvin.edu/academics/school-stem/computer-science">
+        Calvin Computer Science
+      </a>
+    </footer>
+  </body>
+</html>
