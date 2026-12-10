@@ -35,23 +35,13 @@ import {
 } from "../src/transcriptKeys.ts";
 
 /**
- * Whether text ends a sentence, used to decide when it can enter the block translator.
+ * Whether a transcription delta ends an utterance, used to close the segment.
  * Cheap heuristic: the trimmed text ends with sentence-ending punctuation,
  * optionally followed by a closing quote or bracket. Abbreviations ("Dr.") may
  * split a segment early — acceptable for a live transcript.
  */
 export function endsSentence(text: string): boolean {
-  return /[.!?…。！？]+["')\]]*\s*$/.test(text);
-}
-
-export interface FinalizedTranscriptSentence {
-  index: number;
-  text: string;
-}
-
-function firstSentenceBoundary(text: string): number {
-  const match = /[.!?…。！？]+["')\]]*(?=\s|$)/u.exec(text);
-  return match ? match.index + match[0].length : -1;
+  return /[.!?…。！？][")'\]]?\s*$/.test(text);
 }
 
 /**
@@ -71,10 +61,12 @@ export class TranscriptSegmentLog {
   }
 
   /**
-   * Append a streamed transcription delta for a language, splitting completed sentences
-   * into individual segments even when one delta contains more than one sentence. A
-   * long silence still splits an unfinished utterance for transcript display, but only
-   * punctuation-finalized segments are returned for block translation.
+   * Append a streamed transcription delta for a language. The delta goes verbatim into
+   * the open segment (no trimming — inter-delta spacing is significant). A new segment
+   * opens when the open one already ended a sentence, or when this delta follows a
+   * silence of at least TRANSCRIPT_PAUSE_MS — a long enough gap is itself an utterance
+   * boundary, even mid-sentence, and splitting there is what gives the pause somewhere
+   * to be recorded. Edits made before the initial sync are merged by Yjs.
    *
    * Deliberately holds **no state between calls**: both inputs to that decision — when
    * the language last produced speech, and whether it was mid-sentence — are read back
@@ -85,56 +77,47 @@ export class TranscriptSegmentLog {
    *
    * `now` is injectable so tests can drive the clock.
    */
-  append(code: string, text: string, now: number = Date.now()): FinalizedTranscriptSentence[] {
-    if (!text) return [];
+  append(code: string, text: string, now: number = Date.now()): void {
+    if (!text) return;
 
     const segments = this.doc.getArray<Y.Map<unknown>>(transcriptSegmentsKey(code));
-    const finalized: FinalizedTranscriptSentence[] = [];
-    let remaining = text;
+    const open = segments.length > 0 ? segments.get(segments.length - 1) : undefined;
+
+    const lastAt = open === undefined ? undefined : segmentLastActivityAt(open);
+    const gapMs = lastAt === undefined ? undefined : Math.max(0, now - lastAt);
+    // Read from the accumulated segment rather than the previous delta: the regex is
+    // anchored at the end, so this is the same answer, minus the memory.
+    const finished = open !== undefined && endsSentence(readSegmentFields(open).text);
+    const longPause = gapMs !== undefined && gapMs >= TRANSCRIPT_PAUSE_MS;
+    const opensSegment = open === undefined || finished || longPause;
+
+    // A delta that opens a segment gets its leading whitespace dropped — it would
+    // otherwise be indentation on the new utterance. If that leaves nothing, there's
+    // no speech to open a segment with: drop it and keep waiting, without stamping
+    // endedAt, so trailing whitespace can't mask the start of a silence.
+    const body = opensSegment ? text.trimStart() : text;
+    if (opensSegment && body === "") return;
 
     this.doc.transact(() => {
-      while (remaining.length > 0) {
-        let open = segments.length > 0 ? segments.get(segments.length - 1) : undefined;
-        const lastAt = open === undefined ? undefined : segmentLastActivityAt(open);
-        const gapMs = lastAt === undefined ? undefined : Math.max(0, now - lastAt);
-        const finished = open !== undefined && endsSentence(readSegmentFields(open).text);
-        const longPause = gapMs !== undefined && gapMs >= TRANSCRIPT_PAUSE_MS;
-
-        if (finished || longPause) open = undefined;
-        if (open === undefined) {
-          remaining = remaining.trimStart();
-          if (remaining === "") break;
-          open = new Y.Map<unknown>();
-          segments.push([open]);
-          open.set("startedAt", now);
-          open.set("endedAt", now);
-          open.set("text", new Y.Text(""));
-        }
-
-        const boundary = firstSentenceBoundary(remaining);
-        const part = boundary === -1 ? remaining : remaining.slice(0, boundary);
-        const openText = open.get("text") as Y.Text;
-        openText.insert(openText.length, part);
-
-        if (boundary !== -1) {
-          open.set("endedAt", now);
-          finalized.push({
-            index: segments.length - 1,
-            text: readSegmentFields(open).text.trim(),
-          });
-          remaining = remaining.slice(boundary);
-          continue;
-        }
-
+      if (opensSegment) {
+        const segment = new Y.Map<unknown>();
+        segments.push([segment]);
+        segment.set("startedAt", now);
+        segment.set("endedAt", now);
+        segment.set("text", new Y.Text(body));
+      } else {
+        const openText = open!.get("text") as Y.Text;
+        openText.insert(openText.length, body);
         // Rewriting endedAt on every delta splits the Y.Text's merged item run and
-        // roughly doubles the doc — see TRANSCRIPT_ENDED_AT_RESOLUTION_MS.
-        const storedEndedAt = segmentLastActivityAt(open) ?? now;
-        if (now - storedEndedAt >= TRANSCRIPT_ENDED_AT_RESOLUTION_MS) {
-          open.set("endedAt", now);
+        // roughly doubles the doc — see TRANSCRIPT_ENDED_AT_RESOLUTION_MS. Stamp it
+        // exactly when this delta ends a sentence (the segment's last delta, ordinarily),
+        // otherwise only once the stored value has gone stale.
+        const storedEndedAt = segmentLastActivityAt(open!) ?? now;
+        if (endsSentence(text) || now - storedEndedAt >= TRANSCRIPT_ENDED_AT_RESOLUTION_MS) {
+          // Same transaction as the insert, so this costs one update, not two.
+          open!.set("endedAt", now);
         }
-        break;
       }
     });
-    return finalized;
   }
 }

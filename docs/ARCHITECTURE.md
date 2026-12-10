@@ -83,8 +83,7 @@ doc is *derived* data that the system under test will regenerate.
 |---|---|---|
 | Human editor (browser) | `sourceBlocks` edits | Keystrokes — these *are* Yjs deltas; Yjs-level recording is correct **only** for this writer |
 | Server slide feed (`slideSnapshotRoutes.ts` / `slideSync.ts`, fed by `proclaim_service.py`) | `proclaimServiceOrder`, `proclaimPresentations`, `proclaimStatus`, `slideTranslations`, `status.proclaimService` | The `FeedSnapshot` POSTs — which the service builds from Proclaim's local HTTP API + `PresentationManager.db` |
-| translation-bridge / transcript-log | `liveTranscriptSegments-{code}` (one sentence or pause-split utterance per entry, stamped `startedAt` + `endedAt`) | Organizer audio track + Gemini Live responses — including *when* each delta arrived, which only the writer sees |
-| Voice block translator | `liveBlockTranslations-{source}-{target}` (`source segment index` → translated sentence) | Punctuation-finalized source transcript sentences + active voice translator languages; uses `translateBlock` |
+| translation-bridge / transcript-log | `liveTranscriptSegments-{code}` (one utterance per entry, stamped `startedAt` + `endedAt`; the silence between utterances is derived from those, not stored) | Organizer audio track + Gemini Live responses — including *when* each delta arrived, which only the writer sees |
 | Block translation manager | per-language translations, `notesTranslationCache` | Source blocks + `/api/requestTranslatedBlocks` (Gemini) |
 | Slide translation agent | slide translations, conversations, library | Slide texts + Gemini |
 

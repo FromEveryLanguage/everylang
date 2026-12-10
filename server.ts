@@ -98,7 +98,7 @@ const phClient = new PostHog(posthogKey ?? '', {
 
 const geminiProvider = new GeminiProvider({
   apiKey: getEnvOrCrash('GEMINI_API_KEY'),
-  defaultModel: "gemini-3.5-flash-lite",
+  defaultModel: "gemini-2.5-flash-lite",
   maxTokens: 8192,
   posthog: phClient
 });
@@ -497,24 +497,6 @@ const DEFAULT_SOURCE_LANGUAGE_ENV = normalizeSourceLanguage(process.env.LIVE_AUD
       silenceThresholdDbfs: SILENCE_THRESHOLD_DBFS,
       pauseDbfs: PAUSE_BAR_DBFS,
       defaultSourceLanguage: DEFAULT_SOURCE_LANGUAGE_ENV,
-      sourceBlockTranslator: async (sourceText, targetLanguage) => {
-        const targetName =
-          new Intl.DisplayNames(['en'], { type: 'language' }).of(targetLanguage) ?? targetLanguage;
-        const [result] = await translateBlock(
-          geminiProvider,
-          {
-            chunks: [sourceText],
-            offset: 0,
-            isTranslationNeeded: [true],
-            translatedContext: '',
-          },
-          targetName,
-        );
-        if (!result) {
-          throw new Error(`Block translation for ${targetLanguage} returned no result`);
-        }
-        return result.translatedText;
-      },
     });
     console.log(`[server] Live-audio default spoken language: ${DEFAULT_SOURCE_LANGUAGE_ENV}`);
     console.log(
