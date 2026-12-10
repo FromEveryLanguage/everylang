@@ -1,0 +1,4 @@
+# LiveKit's prebuilt libwebrtc is compiled /MT, so Rust must use the static CRT too or the
+# link fails with LNK2038 RuntimeLibrary mismatches.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

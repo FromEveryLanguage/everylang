@@ -1,0 +1,12 @@
+[package]
+name = "shell-bare"
+version = "0.0.1"
+edition = "2024"
+publish = false
+[dependencies]
+anyhow = "1"
+feeder-spike = { path = ".." }
+tao = "0.38"
+tokio = { version = "1", features = ["full"] }
+tray-icon = "0.28"
+wry = "0.58"
