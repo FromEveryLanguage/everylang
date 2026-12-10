@@ -1,0 +1,14 @@
+<!doctype html><meta charset="utf-8"><title>Feeder settings</title>
+<style>body{font:14px system-ui;margin:24px;color-scheme:light dark}label{display:block;margin:12px 0}pre{opacity:.7}</style>
+<h3>Feeder (spike)</h3>
+<label>Pairing code <input id="code" placeholder="type here"></label><button id="save">Save</button>
+<pre id="status">waiting for status…</pre>
+<script>
+const show = (s) => { document.getElementById('status').textContent = s; };
+const tauri = window.__TAURI__;
+if (tauri) tauri.event.listen('status', (e) => show(e.payload));
+document.getElementById('save').onclick = () => {
+  const code = document.getElementById('code').value;
+  if (tauri) tauri.core.invoke('save', { code }); else window.ipc.postMessage(code);
+};
+</script>

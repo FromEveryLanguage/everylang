@@ -1,0 +1,25 @@
+[package]
+name = "feeder-spike"
+version = "0.0.1"
+edition = "2024"
+publish = false
+
+# Its own workspace root: nothing else in the repo should pick this up.
+[workspace]
+members = ["shell-bare", "shell-tauri"]
+
+[dependencies]
+anyhow = "1"
+cpal = "0.18"
+env_logger = "0.11"
+futures-util = "0.3"
+livekit = { version = "0.13.0", default-features = false, features = ["tokio", "rustls-tls-native-roots"] }
+livekit-api = { version = "0.12.1", default-features = false, features = ["services", "access-token", "rustls-tls-native-roots"] }
+log = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+rtrb = "0.3"
+rusqlite = { version = "0.44", features = ["bundled"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "gzip", "rustls-tls-native-roots"] }
+flate2 = "1"

@@ -1,0 +1,9 @@
+{
+  "productName": "Feeder Spike",
+  "version": "0.0.1",
+  "identifier": "org.kenarnold.feeder-spike",
+  "build": { "frontendDist": "../ui" },
+  "app": { "withGlobalTauri": true, "windows": [], "security": { "csp": null } },
+  "bundle": { "active": true, "targets": ["app", "nsis"], "icon": ["icons/icon.png", "icons/icon.ico"],
+    "macOS": { "infoPlist": "Info.plist" } }
+}
